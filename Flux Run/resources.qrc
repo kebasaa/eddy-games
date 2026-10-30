@@ -1,0 +1,9 @@
+<!DOCTYPE RCC><RCC version="1.0">
+    <qresource prefix="/">
+        <file>style.qss</file>
+    </qresource>
+    <qresource prefix="/icons">
+        <file alias="figure">img/figure.png</file>
+        <file alias="figure2">img/figure2_strip.png</file>
+    </qresource>
+</RCC>
