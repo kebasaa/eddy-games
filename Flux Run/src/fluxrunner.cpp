@@ -5113,7 +5113,7 @@ void FluxRunner::updatePlayer(qreal dt)
     b.vel = QPointF(vx + drift, vy);
     // riding the rover, the runner goes where it goes
     if (onRover_ && hasRover_)
-        b.feet.setX(b.feet.x() + rover_.dir * ROVER_SPEED * dt);
+        b.feet.setX(b.feet.x() + roverMoved_);
     const qreal feetBefore = b.feet.y();
     const Move move = moveBody(b, dt, b.grounded ? STEP_UP : AIR_STEP_UP);
     b.vel.setX(move.hitWall ? 0.0 : b.vel.x() - drift);
@@ -8039,16 +8039,19 @@ bool FluxRunner::roverRest(qreal x, qreal &ground, qreal &slope) const
 
 // the rover by dx, unless the way is shut: no ground, a wall or a needle
 // (higher than a wheel above where the leading wheel is), the level's ends,
-// or the edge of the view
+// or, while it is driven, the edge of the view. Left to itself it may go
+// out of sight, and nothing ever carries it along after the runner.
 bool FluxRunner::moveRover(qreal dx)
 {
     if (dx == 0.0)
         return true;
     const qreal width = ROVER_HEIGHT * RoverSprite::instance().aspect();
-    const qreal lo = std::max(LEAD * BAR_W + width / 2, cameraX_ + width / 2);
+    qreal lo = LEAD * BAR_W + width / 2;
+    if (driving_)
+        lo = std::max(lo, cameraX_ + width / 2);
     const qreal hi = (towerColumn_ - 2) * BAR_W - width / 2;
     const qreal x = std::clamp(rover_.x + dx, lo, hi);
-    if (std::abs(x - rover_.x) < 1e-6)
+    if ((x - rover_.x) * dx <= 1e-9)
         return false;
     // the leading wheel: ground ahead of it higher than it can climb is a wall
     const qreal lead = (dx > 0.0 ? ROVER_WHEELS[2] : ROVER_WHEELS[0]) * width;
@@ -8067,10 +8070,12 @@ bool FluxRunner::moveRover(qreal dx)
 
 void FluxRunner::updateRover(qreal dt)
 {
+    roverMoved_ = 0.0;
     if (!hasRover_)
         return;
     const qreal width = ROVER_HEIGHT * RoverSprite::instance().aspect();
     const qreal half = 0.4 * width;
+    const qreal startX = rover_.x;
 
     if (driving_)
     {
@@ -8105,6 +8110,8 @@ void FluxRunner::updateRover(qreal dt)
             rover_.slope = slope;
         }
     }
+
+    roverMoved_ = rover_.x - startX;
 
     // its hum while it is in view, and the first time, its key pointed out
     const qreal view = viewWidth();

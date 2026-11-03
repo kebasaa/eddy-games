@@ -550,6 +550,7 @@ private:
     bool hasRoverKey_;      // the key taken: the next ride is a drive
     bool driving_;          // the runner is driving it
     bool roverAway_;        // driven and left: it makes its own slow way
+    qreal roverMoved_ = 0.0;    // how far it went this step, to carry a rider
     qreal roverVel_;
     QList<QPointF> stars_;      // the night sky, in screen fractions
     QList<int> gapEnds_;        // first column after each pit, in order
