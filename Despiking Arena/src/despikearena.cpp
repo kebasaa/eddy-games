@@ -670,6 +670,43 @@ void DespikeArena::start()
     update();
 }
 
+void DespikeArena::setMouseEnabled(bool enabled)
+{
+    mouseEnabled_ = enabled;
+    update();
+}
+
+void DespikeArena::setAim(std::optional<QPointF> normalized)
+{
+    if (normalized == kinectAim_)
+        return;
+    const bool shown = kinectAim_.has_value();
+    kinectAim_ = normalized;
+    // the drawn cross replaces the cursor while there is one
+    if (shown != kinectAim_.has_value())
+        setCursor(kinectAim_ ? Qt::BlankCursor : Qt::CrossCursor);
+    update();
+}
+
+QPointF DespikeArena::aimPoint() const
+{
+    const QRectF plot = plotRect();
+    return QPointF(plot.left() + kinectAim_->x() * plot.width(),
+                   plot.top() + kinectAim_->y() * plot.height());
+}
+
+void DespikeArena::shootAtAim()
+{
+    if (state_ == State::Running && kinectAim_)
+        shootAt(aimPoint());
+}
+
+void DespikeArena::bfgAtAim()
+{
+    if (state_ == State::Running && kinectAim_)
+        bfgAt(aimPoint());
+}
+
 bool DespikeArena::isPlaying() const
 {
     return state_ == State::Countdown || state_ == State::Running;
@@ -1193,7 +1230,7 @@ qreal DespikeArena::kindDuration(PowerUp::Kind kind)
 
 void DespikeArena::mousePressEvent(QMouseEvent *event)
 {
-    if (state_ != State::Running)
+    if (state_ != State::Running || !mouseEnabled_)
     {
         QWidget::mousePressEvent(event);
         return;
@@ -1203,8 +1240,7 @@ void DespikeArena::mousePressEvent(QMouseEvent *event)
 
     if (event->button() == Qt::RightButton)
     {
-        fireBfg(click);
-        update();
+        bfgAt(click);
         return;
     }
     if (event->button() != Qt::LeftButton)
@@ -1212,7 +1248,18 @@ void DespikeArena::mousePressEvent(QMouseEvent *event)
         QWidget::mousePressEvent(event);
         return;
     }
+    shootAt(click);
+}
 
+void DespikeArena::bfgAt(const QPointF &at)
+{
+    fireBfg(at);
+    update();
+}
+
+// one shot, from the mouse or the Kinect, in logical coordinates
+void DespikeArena::shootAt(const QPointF &click)
+{
     const bool berserk = hasBuff(PowerUp::Kind::Berserk);
     const qreal reach = berserk ? BERSERK_REACH : 1.0;
 
@@ -1486,12 +1533,17 @@ void DespikeArena::paintEvent(QPaintEvent *event)
         const qreal lineHeight = p.fontMetrics().height() + 2;
         const QRectF lines = plot.adjusted(0, plot.height() / 2 - 10, 0, 0);
         const QList<QPair<QColor, QString>> legendLines {
-            { QColor(230, 70, 60), tr("Demons: shoot them (the iced ones take two)") },
+            { QColor(230, 70, 60), mouseEnabled_ ? tr("Demons: shoot them (the iced ones take two)")
+                                                 : tr("Demons: point and flick your hand up to shoot (the iced ones take two)") },
             { STAR_BLUE, tr("★ Stars: valid data, leave them alone") },
-            { AMMO_GREEN, tr("▼ Downward spikes: grab them to reload") },
-            { DANGER, tr("-9999 Drop-outs: click them until they are filled in") },
-            { QUAD_VIOLET, tr("Supplies drift below the series: grab them") },
-            { AMMO_GREEN, tr("BFG 42 charges as you despike: right-click to fire") }
+            { AMMO_GREEN, mouseEnabled_ ? tr("▼ Downward spikes: grab them to reload")
+                                        : tr("▼ Downward spikes: flick at them to reload") },
+            { DANGER, mouseEnabled_ ? tr("-9999 Drop-outs: click them until they are filled in")
+                                    : tr("-9999 Drop-outs: shoot them until they are filled in") },
+            { QUAD_VIOLET, mouseEnabled_ ? tr("Supplies drift below the series: grab them")
+                                         : tr("Supplies drift below the series: flick at them") },
+            { AMMO_GREEN, mouseEnabled_ ? tr("BFG 42 charges as you despike: right-click to fire")
+                                        : tr("BFG 42 charges as you despike: both hands up to fire") }
         };
         for (int i = 0; i < legendLines.size(); ++i)
         {
@@ -1501,7 +1553,29 @@ void DespikeArena::paintEvent(QPaintEvent *event)
         }
     }
 
+    if (kinectAim_ && state_ != State::Idle)
+        paintCrosshair(p, aimPoint());
+
     paintHud(p);
+}
+
+// the Kinect's cross: a ring with ticks, light on dark with a dark outline
+void DespikeArena::paintCrosshair(QPainter &p, const QPointF &at) const
+{
+    const qreal r = 11.0;
+    for (const auto& pen : { QPen(QColor(0, 0, 0, 200), 4.0), QPen(QColor(255, 236, 160), 1.6) })
+    {
+        p.setPen(pen);
+        p.setBrush(Qt::NoBrush);
+        p.drawEllipse(at, r, r);
+        p.drawLine(at + QPointF(-r - 6, 0), at + QPointF(-r + 4, 0));
+        p.drawLine(at + QPointF(r - 4, 0), at + QPointF(r + 6, 0));
+        p.drawLine(at + QPointF(0, -r - 6), at + QPointF(0, -r + 4));
+        p.drawLine(at + QPointF(0, r - 4), at + QPointF(0, r + 6));
+    }
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(255, 236, 160));
+    p.drawEllipse(at, 1.5, 1.5);
 }
 
 void DespikeArena::paintSeries(QPainter &p) const

@@ -76,6 +76,9 @@ int main(int argc, char *argv[])
         app.setStyleSheet(QString::fromUtf8(style.readAll()));
 
     DespikingArenaWindow window;
+    // --kinect: straight into Kinect controls, for a hands-free setup
+    if (QCoreApplication::arguments().contains(QStringLiteral("--kinect")))
+        window.useKinect();
     window.showFullScreen();
     return app.exec();
 }

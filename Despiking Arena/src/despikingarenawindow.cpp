@@ -26,6 +26,7 @@
 #include <QPainterPath>
 #include <QPixmap>
 #include <QProgressBar>
+#include <QButtonGroup>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QShortcut>
@@ -39,6 +40,7 @@
 
 #include "despikearena.h"
 #include "eastereggwidgets.h"
+#include "howtobox.h"
 
 using namespace EggUi;
 
@@ -753,7 +755,15 @@ DespikingArenaWindow::DespikingArenaWindow(QWidget *parent) :
     result_(new QWidget),
     rank_(makeText()),
     stats_(makeText()),
-    tag_(makeText())
+    tag_(makeText()),
+    controlsText_(new HowToBox),
+    mouseButton_(makeButton(tr("Mouse"))),
+    kinectButton_(makeButton(tr("Kinect"))),
+    controls_(new QButtonGroup(this)),
+    kinectStatus_(makeText()),
+    holdBar_(makeBar()),
+    kinect_(new KinectSensor(this)),
+    kinectMode_(false)
 {
     setWindowTitle(QStringLiteral("Despiking Arena"));
     setWindowIcon(appIcon());
@@ -774,6 +784,31 @@ DespikingArenaWindow::DespikingArenaWindow(QWidget *parent) :
     auto back = makeButton(tr("Back to the menu"));
     connect(back, &QPushButton::clicked, this, &DespikingArenaWindow::reset);
 
+    //> The controls are chosen here, before a round: the mouse, or the
+    //> Kinect when its runtime is installed. Nothing is saved; every start
+    //> begins with the mouse.
+    for (auto button : { mouseButton_, kinectButton_ })
+    {
+        button->setCheckable(true);
+        controls_->addButton(button);
+    }
+    mouseButton_->setChecked(true);
+    if (!KinectSensor::runtimeAvailable())
+    {
+        kinectButton_->setEnabled(false);
+        kinectButton_->setToolTip(tr("Install the Kinect for Windows Runtime 1.8 to play with "
+                                     "the original Kinect"));
+    }
+    connect(kinectButton_, &QPushButton::toggled, this, &DespikingArenaWindow::setKinectMode);
+    auto controlsLabel = makeText(tr("Controls:"));
+    controlsLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+    auto controlsRow = centredRow({ controlsLabel, mouseButton_, kinectButton_ });
+
+    holdBar_->setTextVisible(false);
+    holdBar_->setMaximumHeight(fontMetrics().height() / 2);
+    connect(kinect_, &KinectSensor::stateChanged, this, &DespikingArenaWindow::kinectStateChanged);
+    connect(kinect_, &KinectSensor::skeleton, this, &DespikingArenaWindow::kinectFrame);
+
     auto resultLayout = new QVBoxLayout(result_);
     resultLayout->setContentsMargins(0, 0, 0, 0);
     resultLayout->setSpacing(12);
@@ -791,13 +826,12 @@ DespikingArenaWindow::DespikingArenaWindow(QWidget *parent) :
     columnLayout->setContentsMargins(0, 0, 0, 0);
     columnLayout->setSpacing(16);
     columnLayout->addWidget(makeTitle(QStringLiteral("Despiking Arena")));
-    columnLayout->addWidget(makeText(tr("Despike or die. Shoot the demons before they escape into your data, "
-                                        "spare the stars (they're valid data), and grab the downward spikes "
-                                        "to reload. Fill in the -9999 drop-outs before they get away, grab "
-                                        "the supplies drifting below the series, and when the BFG 42 has "
-                                        "charged, right-click.")));
-    columnLayout->addWidget(makeText(tr("Esc abandons a round · F11 full screen · Ctrl+Q quit")));
+    columnLayout->addWidget(makeText(tr("Despike or die.")));
+    columnLayout->addLayout(controlsRow);
+    columnLayout->addWidget(controlsText_);
     columnLayout->addLayout(centredRow({ launchButton_, quit }));
+    columnLayout->addWidget(kinectStatus_);
+    columnLayout->addWidget(holdBar_);
     columnLayout->addWidget(bar_);
     columnLayout->addWidget(status_);
     columnLayout->addWidget(result_);
@@ -818,6 +852,7 @@ DespikingArenaWindow::DespikingArenaWindow(QWidget *parent) :
     auto scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     // the keyboard belongs to the buttons, not to scrolling
     scroll->setFocusPolicy(Qt::NoFocus);
     scroll->setWidget(content);
@@ -840,7 +875,14 @@ DespikingArenaWindow::DespikingArenaWindow(QWidget *parent) :
     auto esc = new QShortcut(QKeySequence(Qt::Key_Escape), this);
     connect(esc, &QShortcut::activated, this, &DespikingArenaWindow::escape);
 
+    setKinectMode(false);
     reset();
+}
+
+void DespikingArenaWindow::useKinect()
+{
+    if (kinectButton_->isEnabled())
+        kinectButton_->setChecked(true);
 }
 
 QIcon DespikingArenaWindow::appIcon()
@@ -854,6 +896,9 @@ QIcon DespikingArenaWindow::appIcon()
 void DespikingArenaWindow::launch()
 {
     launchButton_->setEnabled(false);
+    setControlsEnabled(false);
+    // the instructions are for the intro; the loading and the rank take their place
+    controlsText_->setVisible(false);
     // off the buttons, or a second Space would press Quit, next in line
     menu_->setFocus(Qt::OtherFocusReason);
     loading_->run(bar_, status_, sample(doomSteps(), 5), DOOM_STEP_MS, [this]()
@@ -892,6 +937,10 @@ void DespikingArenaWindow::showGameResult(int score, int despiked, int escaped, 
 
     stack_->setCurrentWidget(menu_);
     result_->setVisible(true);
+    setControlsEnabled(true);
+    arena_->setAim(std::nullopt);
+    kinectAim_.resetConfirm();
+    updateKinectStatus();
     // away from the buttons, so a click still in flight cannot press one
     result_->setFocus(Qt::OtherFocusReason);
 }
@@ -907,13 +956,19 @@ void DespikingArenaWindow::reset()
     status_->setVisible(false);
     launchButton_->setEnabled(true);
     launchButton_->setVisible(true);
+    controlsText_->setVisible(true);
+    setControlsEnabled(true);
+    arena_->setAim(std::nullopt);
+    kinectAim_.resetConfirm();
+    updateKinectStatus();
     // Space or Enter launches the arena; once shown, as a hidden button takes no focus
     QTimer::singleShot(0, launchButton_, [this]() { launchButton_->setFocus(Qt::OtherFocusReason); });
 }
 
 bool DespikingArenaWindow::atIntro() const
 {
-    return stack_->currentWidget() == menu_ && launchButton_->isVisible()
+    // isHidden, not isVisible: this is also asked before the window is shown
+    return stack_->currentWidget() == menu_ && !launchButton_->isHidden()
         && launchButton_->isEnabled();
 }
 
@@ -931,4 +986,157 @@ void DespikingArenaWindow::escape()
         close();
     else
         reset();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// the Kinect
+
+void DespikingArenaWindow::showHowTo(bool kinect)
+{
+    const QString goal = tr("Spike demons rise out of the w′ series. Shoot them before they escape: "
+                            "every one that gets away costs you health. Survive the 40-second round "
+                            "and despike as many as you can.");
+    const HowToBox::Row spare { tr("Don't shoot"),
+                                tr("The blue ★ stars. They are valid data and cost you "
+                                   "points.") };
+    if (!kinect)
+    {
+        controlsText_->setContent(tr("How to play"), goal, {
+            { tr("Shoot a demon"), tr("Left-click it. The iced ones take two hits.") },
+            { tr("Reload"), tr("Click a green ▼ spike hanging below the line.") },
+            { tr("Fill a -9999 gap"), tr("Click it until it is filled in, before it gets away.") },
+            { tr("Grab supplies"), tr("Click them as they drift past below the line.") },
+            { tr("Fire the BFG 42"), tr("Right-click once its gauge is full.") },
+            spare
+        }, tr("Esc gives up a round · F11 window or full screen · Ctrl+Q quits"));
+        return;
+    }
+    controlsText_->setContent(tr("How to play with the Kinect"), goal, {
+        { tr("Get ready"), tr("Stand about 2 m in front of the sensor, facing the screen. The line "
+                              "under the buttons tells you when it can see you.") },
+        { tr("Start"), tr("Hold both hands above your head for a second.") },
+        { tr("Aim"), tr("Point at the screen. The hand nearer the sensor moves the cross.") },
+        { tr("Shoot"), tr("Flick that hand up quickly, then hold it still to aim again.") },
+        { tr("Reload, fill gaps, grab supplies"),
+          tr("Aim at the green ▼ spikes, the -9999 gaps and the supplies, and flick, just like "
+             "shooting.") },
+        { tr("Fire the BFG 42"), tr("Raise both hands above your head once its gauge is full.") },
+        spare
+    }, tr("Esc gives up a round · F11 window or full screen · Ctrl+Q quits"));
+}
+
+void DespikingArenaWindow::setKinectMode(bool on)
+{
+    kinectMode_ = on;
+    showHowTo(on);
+    arena_->setMouseEnabled(!on);
+    arena_->setAim(std::nullopt);
+    kinectAim_.lost();
+    kinectAim_.resetConfirm();
+    if (on)
+        kinect_->start();
+    else
+        kinect_->stop();
+    updateKinectStatus();
+}
+
+void DespikingArenaWindow::setControlsEnabled(bool enabled)
+{
+    mouseButton_->setEnabled(enabled);
+    kinectButton_->setEnabled(enabled && KinectSensor::runtimeAvailable());
+}
+
+void DespikingArenaWindow::kinectStateChanged(KinectSensor::State state)
+{
+    if (state != KinectSensor::State::Tracking)
+    {
+        // nobody to aim with: the cross goes, the round goes on
+        kinectAim_.lost();
+        arena_->setAim(std::nullopt);
+    }
+    updateKinectStatus();
+}
+
+void DespikingArenaWindow::kinectFrame(const KinectSkeleton &skeleton)
+{
+    kinectAim_.update(skeleton);
+    const bool playing = stack_->currentWidget() == arena_;
+
+    for (const auto& event : kinectAim_.takeEvents())
+    {
+        switch (event.kind)
+        {
+            case KinectAim::Event::Kind::Shot:
+                if (playing)
+                {
+                    arena_->setAim(event.at);
+                    arena_->shootAtAim();
+                }
+                break;
+            case KinectAim::Event::Kind::Bfg:
+                if (playing)
+                {
+                    arena_->setAim(event.at);
+                    arena_->bfgAtAim();
+                }
+                break;
+            case KinectAim::Event::Kind::Confirm:
+                // "OK" on the menu: launch, or another round
+                if (!playing && atIntro())
+                    launch();
+                else if (!playing && !result_->isHidden())
+                    startGame();
+                break;
+        }
+    }
+
+    if (stack_->currentWidget() == arena_)
+        arena_->setAim(kinectAim_.aim());
+    updateKinectStatus();
+}
+
+void DespikingArenaWindow::updateKinectStatus()
+{
+    QString text;
+    bool holding = false;
+    if (kinectMode_)
+    {
+        switch (kinect_->state())
+        {
+            case KinectSensor::State::Off:
+                break;
+            case KinectSensor::State::Unavailable:
+                text = tr("Kinect: the Kinect for Windows Runtime 1.8 is not installed");
+                break;
+            case KinectSensor::State::NoSensor:
+                text = tr("Kinect: looking for the sensor…");
+                break;
+            case KinectSensor::State::NoPlayer:
+                text = tr("Kinect: stand in front of the sensor");
+                break;
+            case KinectSensor::State::Tracking:
+                if (atIntro())
+                {
+                    text = tr("Kinect: raise both hands to launch");
+                    holding = true;
+                }
+                else if (!result_->isHidden())
+                {
+                    text = tr("Kinect: raise both hands to play again");
+                    holding = true;
+                }
+                else
+                {
+                    text = tr("Kinect: you're in view");
+                }
+                break;
+        }
+    }
+
+    if (kinectStatus_->text() != text)
+        kinectStatus_->setText(text);
+    kinectStatus_->setVisible(!text.isEmpty());
+    holdBar_->setVisible(holding);
+    if (holding)
+        holdBar_->setValue(qRound(100 * kinectAim_.confirmProgress()));
 }

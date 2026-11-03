@@ -30,6 +30,8 @@
 #include <QPointF>
 #include <QWidget>
 
+#include <optional>
+
 class QTimer;
 
 /// "Despike or Die": the Doom easter egg's mini-game. A w' time series
@@ -49,6 +51,13 @@ public:
     void stop();
     /// a round is under way (counting down or running)
     bool isPlaying() const;
+
+    /// off while the Kinect plays: clicks in the arena then do nothing
+    void setMouseEnabled(bool enabled);
+    /// the Kinect's cross, 0..1 across and down the plot; none hides it
+    void setAim(std::optional<QPointF> normalized);
+    void shootAtAim();
+    void bfgAtAim();
 
     /// what a valid data point costs when it is shot
     static constexpr int VALID_DATA_PENALTY = 2;
@@ -155,6 +164,9 @@ private:
     void rewardKill(int points, qreal charge);
     int detonate(const QPointF& centre, qreal radius, const QColor& color,
                  bool hitsStars, bool charge);
+    void shootAt(const QPointF& click);
+    void bfgAt(const QPointF& at);
+    QPointF aimPoint() const;
     void fireRocket(const QPointF& click);
     void fireBfg(const QPointF& click);
     void shootStar(int index);
@@ -186,6 +198,7 @@ private:
     void paintBuffChips(QPainter& p) const;
     void paintBfgGauge(QPainter& p) const;
     void paintHud(QPainter& p) const;
+    void paintCrosshair(QPainter& p, const QPointF& at) const;
 
     State state_;
     QTimer* timer_;
@@ -224,6 +237,9 @@ private:
     int shots_;
     int gapsSealed_;
     int gapsLost_;
+
+    bool mouseEnabled_ = true;
+    std::optional<QPointF> kinectAim_;
 };
 
 #endif // DESPIKEARENA_H

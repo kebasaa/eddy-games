@@ -24,7 +24,9 @@
 #include "fluxrunner.h"
 
 #include "eastereggwidgets.h"
+#include "howtobox.h"
 
+#include <QButtonGroup>
 #include <QFocusEvent>
 #include <QFontDatabase>
 #include <QHBoxLayout>
@@ -2682,6 +2684,10 @@ FluxRunner::FluxRunner(QWidget* parent) :
 {
     // the arrows and Space belong to the game while it runs
     setFocusPolicy(Qt::StrongFocus);
+    pauseHint_ = tr("P, Esc or a click to carry on · Q to give up the run");
+    cardHeld_ = false;
+    keyboardMovement_ = true;
+
     // any size: the view is scaled to the height, and as wide as that allows
     setMinimumSize(320, 240);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -2713,6 +2719,73 @@ qreal FluxRunner::viewWidth() const
 bool FluxRunner::isPaused() const
 {
     return state_ == State::Paused;
+}
+
+bool FluxRunner::isRunning() const
+{
+    return state_ == State::Running;
+}
+
+bool FluxRunner::onCard() const
+{
+    return state_ == State::Card;
+}
+
+void FluxRunner::setControl(Control control, bool down)
+{
+    if (state_ == State::Idle)
+        return;
+    switch (control)
+    {
+        case Control::Fire:
+        case Control::Pause:
+            if (down)
+                press(control);
+            return;
+        default:
+            break;
+    }
+
+    const unsigned bit = control == Control::Left    ? KeyLeft
+                         : control == Control::Right ? KeyRight
+                         : control == Control::Jump  ? KeyJump
+                                                     : KeyDown;
+    if (down && !(held_ & bit))
+        press(control);
+    else if (!down && (held_ & bit))
+        release(control);
+}
+
+void FluxRunner::setKeyboardMovement(bool enabled)
+{
+    keyboardMovement_ = enabled;
+    if (!enabled)
+        held_ = 0;
+}
+
+void FluxRunner::setCardHold(bool hold, const QString &note)
+{
+    if (cardHeld_ == hold && cardNote_ == note)
+        return;
+    cardHeld_ = hold;
+    cardNote_ = note;
+    update();
+}
+
+void FluxRunner::pause(const QString &why)
+{
+    if (state_ != State::Running)
+        return;
+    togglePause();
+    if (!why.isEmpty())
+        pauseLine_ = why;
+    update();
+}
+
+void FluxRunner::setPauseHint(const QString &hint)
+{
+    pauseHint_ = hint;
+    update();
 }
 
 void FluxRunner::startRun(int figure)
@@ -3944,6 +4017,26 @@ bool isGameKey(int key)
     }
 }
 
+// the control a game key stands for; only asked of game keys
+FluxRunner::Control keyControl(int key)
+{
+    switch (key)
+    {
+        case Qt::Key_Left: case Qt::Key_A:
+            return FluxRunner::Control::Left;
+        case Qt::Key_Right: case Qt::Key_D:
+            return FluxRunner::Control::Right;
+        case Qt::Key_Space: case Qt::Key_Up: case Qt::Key_W:
+            return FluxRunner::Control::Jump;
+        case Qt::Key_Down: case Qt::Key_S:
+            return FluxRunner::Control::Down;
+        case Qt::Key_X: case Qt::Key_Shift:
+            return FluxRunner::Control::Fire;
+        default:
+            return FluxRunner::Control::Pause;
+    }
+}
+
 // Ctrl is never a game key: Ctrl+A runs the processing
 bool commandModifiers(const QKeyEvent* event)
 {
@@ -3979,7 +4072,7 @@ void FluxRunner::tick()
     {
         case State::Card:
             stateTime_ += dt;
-            if (stateTime_ >= cardDuration_)
+            if (stateTime_ >= cardDuration_ && !cardHeld_)
             {
                 state_ = State::Running;
                 accumulator_ = 0.0;
@@ -5243,25 +5336,28 @@ void FluxRunner::keyPressEvent(QKeyEvent *event)
     if (event->isAutoRepeat())
         return;
 
-    switch (event->key())
+    const Control control = keyControl(event->key());
+    if (!keyboardMovement_ && control != Control::Pause)
+        return;
+    press(control);
+}
+
+void FluxRunner::press(Control control)
+{
+    switch (control)
     {
-        case Qt::Key_Left:
-        case Qt::Key_A:
+        case Control::Left:
             held_ |= KeyLeft;
             break;
-        case Qt::Key_Right:
-        case Qt::Key_D:
+        case Control::Right:
             held_ |= KeyRight;
             break;
-        case Qt::Key_Space:
-        case Qt::Key_Up:
-        case Qt::Key_W:
+        case Control::Jump:
             held_ |= KeyJump;
             if (state_ == State::Running)
                 jumpBuffer_ = JUMP_BUFFER_S;
             break;
-        case Qt::Key_Down:
-        case Qt::Key_S:
+        case Control::Down:
             held_ |= KeyDown;
             if (state_ == State::Running && player_.grounded)
             {
@@ -5277,15 +5373,11 @@ void FluxRunner::keyPressEvent(QKeyEvent *event)
                 }
             }
             break;
-        case Qt::Key_X:
-        case Qt::Key_Shift:
+        case Control::Fire:
             fire();
             break;
-        case Qt::Key_P:
-        case Qt::Key_Escape:
+        case Control::Pause:
             togglePause();
-            break;
-        default:
             break;
     }
 }
@@ -5298,29 +5390,29 @@ void FluxRunner::keyReleaseEvent(QKeyEvent *event)
         return;
     }
     event->accept();
-    if (event->isAutoRepeat())
+    if (event->isAutoRepeat() || !keyboardMovement_)
         return;
+    release(keyControl(event->key()));
+}
 
-    switch (event->key())
+void FluxRunner::release(Control control)
+{
+    switch (control)
     {
-        case Qt::Key_Left:
-        case Qt::Key_A:
+        case Control::Left:
             held_ &= ~static_cast<unsigned>(KeyLeft);
             break;
-        case Qt::Key_Right:
-        case Qt::Key_D:
+        case Control::Right:
             held_ &= ~static_cast<unsigned>(KeyRight);
             break;
-        case Qt::Key_Space:
-        case Qt::Key_Up:
-        case Qt::Key_W:
+        case Control::Jump:
             held_ &= ~static_cast<unsigned>(KeyJump);
             break;
-        case Qt::Key_Down:
-        case Qt::Key_S:
+        case Control::Down:
             held_ &= ~static_cast<unsigned>(KeyDown);
             break;
-        default:
+        case Control::Fire:
+        case Control::Pause:
             break;
     }
 }
@@ -7148,6 +7240,12 @@ void FluxRunner::paintOverlay(QPainter &p) const
                 p.drawText(QRectF(20, PLAY_HEIGHT * 0.08 + 150, viewWidth() - 40, 22), Qt::AlignCenter,
                            tr("This week: %1").arg(modifierNames_.join(QStringLiteral(", "))));
             }
+            if (!cardNote_.isEmpty())
+            {
+                p.setPen(cardHeld_ ? AMBER : QColor(140, 220, 120));
+                p.drawText(QRectF(20, PLAY_HEIGHT * 0.08 + 178, viewWidth() - 40, 22), Qt::AlignCenter,
+                           cardNote_);
+            }
             paintFigure(p, QPointF(viewWidth() / 2.0 - 34.0, PLAY_HEIGHT * 0.86), Stand, false, 1.0);
             p.setFont(title);
             p.setPen(QColor(230, 230, 230));
@@ -7164,7 +7262,7 @@ void FluxRunner::paintOverlay(QPainter &p) const
             p.setPen(QColor(230, 230, 230));
             p.drawText(QRectF(20, PLAY_HEIGHT * 0.3 + 46, viewWidth() - 40, 24), Qt::AlignCenter, pauseLine_);
             p.drawText(QRectF(20, PLAY_HEIGHT * 0.3 + 74, viewWidth() - 40, 24), Qt::AlignCenter,
-                       tr("P, Esc or a click to carry on · Q to give up the run"));
+                       pauseHint_);
             break;
         case State::Over:
         {
@@ -7200,9 +7298,7 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     menu_(new QWidget),
     loading_(new FakeLoading(this)),
     intro_(makeText()),
-    controls_(makeText(tr("← → or A D to run · Space, ↑ or W to jump · ↓ to crouch, or to go "
-                          "down a sampling tube · X or Shift to throw the filter · P or Esc "
-                          "to pause · F11 full screen · Ctrl+Q quit"))),
+    controls_(new HowToBox),
     startButton_(makeButton(tr("Start the run"))),
     bar_(makeBar()),
     status_(makeText()),
@@ -7212,7 +7308,15 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     stats_(makeText()),
     tag_(makeText()),
     again_(makeButton(tr("Play again"))),
-    next_(makeButton(tr("Next level")))
+    next_(makeButton(tr("Next level"))),
+    keyboardButton_(makeButton(tr("Keyboard"))),
+    kinectButton_(makeButton(tr("Kinect"))),
+    mode_(new QButtonGroup(this)),
+    kinectStatus_(makeText()),
+    holdBar_(makeBar()),
+    kinect_(new KinectSensor(this)),
+    kinectMode_(false),
+    wasOnCard_(false)
 {
     connect(startButton_, &QPushButton::clicked, this, &FluxRunnerPanel::launch);
     connect(game_, &FluxRunner::levelCleared, this, &FluxRunnerPanel::showLevelSummary);
@@ -7230,6 +7334,31 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     connect(back, &QPushButton::clicked, this, &FluxRunnerPanel::reset);
     auto quit = makeButton(tr("Quit"));
     connect(quit, &QPushButton::clicked, this, &FluxRunnerPanel::quitRequested);
+
+    //> The controls are chosen here, before a run: the keyboard, or the
+    //> Kinect when its runtime is installed. Nothing is saved; every start
+    //> begins with the keyboard.
+    for (auto button : { keyboardButton_, kinectButton_ })
+    {
+        button->setCheckable(true);
+        mode_->addButton(button);
+    }
+    keyboardButton_->setChecked(true);
+    if (!KinectSensor::runtimeAvailable())
+    {
+        kinectButton_->setEnabled(false);
+        kinectButton_->setToolTip(tr("Install the Kinect for Windows Runtime 1.8 to play with "
+                                     "the original Kinect"));
+    }
+    connect(kinectButton_, &QPushButton::toggled, this, &FluxRunnerPanel::setKinectMode);
+    auto modeLabel = makeText(tr("Controls:"));
+    modeLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+    auto modeRow = centredRow({ modeLabel, keyboardButton_, kinectButton_ });
+
+    holdBar_->setTextVisible(false);
+    holdBar_->setMaximumHeight(fontMetrics().height() / 2);
+    connect(kinect_, &KinectSensor::stateChanged, this, &FluxRunnerPanel::kinectStateChanged);
+    connect(kinect_, &KinectSensor::skeleton, this, &FluxRunnerPanel::kinectFrame);
 
     auto resultLayout = new QVBoxLayout(result_);
     resultLayout->setContentsMargins(0, 0, 0, 0);
@@ -7249,8 +7378,11 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     columnLayout->setSpacing(16);
     columnLayout->addWidget(makeTitle(QStringLiteral("Super Flux Run")));
     columnLayout->addWidget(intro_);
+    columnLayout->addLayout(modeRow);
     columnLayout->addWidget(controls_);
     columnLayout->addLayout(centredRow({ startButton_, quit }));
+    columnLayout->addWidget(kinectStatus_);
+    columnLayout->addWidget(holdBar_);
     columnLayout->addWidget(bar_);
     columnLayout->addWidget(status_);
     columnLayout->addWidget(result_);
@@ -7271,6 +7403,7 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     auto scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     // the keyboard belongs to the buttons, not to scrolling
     scroll->setFocusPolicy(Qt::NoFocus);
     scroll->setWidget(content);
@@ -7286,13 +7419,21 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(stack_);
 
+    setKinectMode(false);
     reset();
 }
 
 bool FluxRunnerPanel::atIntro() const
 {
-    return stack_->currentWidget() == menu_ && startButton_->isVisible()
+    // isHidden, not isVisible: this is also asked before the window is shown
+    return stack_->currentWidget() == menu_ && !startButton_->isHidden()
         && startButton_->isEnabled();
+}
+
+void FluxRunnerPanel::useKinect()
+{
+    if (kinectButton_->isEnabled())
+        kinectButton_->setChecked(true);
 }
 
 // the game fills the panel and has the keyboard
@@ -7321,6 +7462,9 @@ void FluxRunnerPanel::reset()
     controls_->setVisible(true);
     startButton_->setEnabled(true);
     startButton_->setVisible(true);
+    setModeEnabled(true);
+    body_.resetHold();
+    updateKinectStatus();
     // Space or Enter starts the run; once shown, as a hidden button takes no focus
     QTimer::singleShot(0, startButton_, [this]() { startButton_->setFocus(Qt::OtherFocusReason); });
 }
@@ -7328,6 +7472,9 @@ void FluxRunnerPanel::reset()
 void FluxRunnerPanel::launch()
 {
     startButton_->setEnabled(false);
+    setModeEnabled(false);
+    // the instructions are for the intro; the loading and the summaries take their place
+    controls_->setVisible(false);
     // off the buttons, or a second Space would press Quit, next in line
     menu_->setFocus(Qt::OtherFocusReason);
     bar_->setVisible(true);
@@ -7353,6 +7500,7 @@ void FluxRunnerPanel::play()
 void FluxRunnerPanel::continueRun()
 {
     result_->setVisible(false);
+    setModeEnabled(false);
     menu_->setFocus(Qt::OtherFocusReason);
     bar_->setVisible(true);
     status_->setVisible(true);
@@ -7390,6 +7538,9 @@ void FluxRunnerPanel::showLevelSummary(const FluxRunner::Result &result)
     again_->setVisible(false);
     showMenu();
     result_->setVisible(true);
+    setModeEnabled(true);
+    body_.resetHold();
+    updateKinectStatus();
     // away from the buttons, so a Space still held cannot press Next level
     result_->setFocus(Qt::OtherFocusReason);
 }
@@ -7413,6 +7564,200 @@ void FluxRunnerPanel::showResult(const FluxRunner::Result &result)
     again_->setVisible(true);
     showMenu();
     result_->setVisible(true);
+    setModeEnabled(true);
+    body_.resetHold();
+    updateKinectStatus();
     // away from the buttons, so a Space still held cannot press Play again
     result_->setFocus(Qt::OtherFocusReason);
+}
+
+// the button the menu is showing, as a hands-up hold presses it
+void FluxRunnerPanel::confirm()
+{
+    if (atIntro())
+        launch();
+    else if (!result_->isHidden())
+        next_->isHidden() ? play() : continueRun();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// the Kinect
+
+void FluxRunnerPanel::showHowTo(bool kinect)
+{
+    const QString goal = tr("Run right along a week of data to the flux tower at the end of each "
+                            "level, before the deadline. Collect the ✓ good half-hours, jump on "
+                            "foes to stomp them, and don't fall into the gaps. You have three lives.");
+    const HowToBox::Row loggers { tr("Power-ups"),
+                                  tr("Jump up into a logger from below to knock out "
+                                     "what's inside: half-hours, and now and then a "
+                                     "hat, a filter or a coffee.") };
+    if (!kinect)
+    {
+        controls_->setContent(tr("How to play"), goal, {
+            { tr("Run"), tr("← → or A D") },
+            { tr("Jump"), tr("Space, ↑ or W. Hold it to jump higher.") },
+            { tr("Crouch"), tr("↓ or S. On a sampling tube, it takes you down the tube.") },
+            loggers,
+            { tr("Throw the filter"), tr("X or Shift, once you have a filter.") },
+            { tr("Pause"), tr("P or Esc. While paused, Q gives up the run.") }
+        }, tr("F11 window or full screen · Ctrl+Q quits"));
+        return;
+    }
+    controls_->setContent(tr("How to play with the Kinect"), goal, {
+        { tr("Get ready"), tr("Stand 2–3 m in front of the sensor, with your whole body in "
+                              "view, feet too, and some room around you.") },
+        { tr("Start"), tr("Hold both hands above your head for a second.") },
+        { tr("Before each level"), tr("Stand still while the title card calibrates. It says "
+                                      "\"Ready\" when it's done.") },
+        { tr("Run"), tr("Run on the spot, knees up.") },
+        { tr("Run back left"), tr("Take a big step to your left, then run on the spot. Step "
+                                  "back to run right again.") },
+        { tr("Jump"), tr("Jump! A bigger jump goes higher.") },
+        { tr("Crouch"), tr("Squat down. On a sampling tube, it takes you down the tube.") },
+        loggers,
+        { tr("Throw the filter"), tr("Throw overarm towards the screen, once you have a filter.") },
+        { tr("Pause, carry on"), tr("Hold both hands above your head for a second.") }
+    }, tr("Esc pauses, and Q then gives up the run · F11 window or full screen · Ctrl+Q quits"));
+}
+
+void FluxRunnerPanel::setKinectMode(bool on)
+{
+    kinectMode_ = on;
+    showHowTo(on);
+    game_->setKeyboardMovement(!on);
+    game_->setPauseHint(on ? tr("Both hands up, P, Esc or a click to carry on · Q to give up "
+                                "the run")
+                           : tr("P, Esc or a click to carry on · Q to give up the run"));
+    game_->setCardHold(false);
+    body_.lost();
+    body_.resetHold();
+    if (on)
+        kinect_->start();
+    else
+        kinect_->stop();
+    updateKinectStatus();
+}
+
+void FluxRunnerPanel::setModeEnabled(bool enabled)
+{
+    keyboardButton_->setEnabled(enabled);
+    kinectButton_->setEnabled(enabled && KinectSensor::runtimeAvailable());
+}
+
+void FluxRunnerPanel::kinectStateChanged(KinectSensor::State state)
+{
+    if (state != KinectSensor::State::Tracking)
+    {
+        body_.lost();
+        for (auto control : { FluxRunner::Control::Left, FluxRunner::Control::Right,
+                              FluxRunner::Control::Jump, FluxRunner::Control::Down })
+            game_->setControl(control, false);
+        // nobody to play: the run waits for them
+        if (stack_->currentWidget() == game_)
+            game_->pause(tr("The Kinect has lost sight of you. Step back in, then raise both "
+                            "hands."));
+    }
+    updateKinectStatus();
+}
+
+void FluxRunnerPanel::kinectFrame(const KinectSkeleton &skeleton)
+{
+    body_.update(skeleton);
+    const bool inGame = stack_->currentWidget() == game_;
+
+    //> Each title card takes a new standing baseline, and waits for it.
+    if (inGame && game_->onCard())
+    {
+        if (!wasOnCard_)
+        {
+            body_.recalibrate();
+            wasOnCard_ = true;
+        }
+        const QString note = body_.calibrated()      ? tr("Ready: run on the spot to go!")
+                             : !body_.legsInView()   ? tr("Step back until your feet are in view")
+                                                     : tr("Stand still for a moment…");
+        game_->setCardHold(!body_.calibrated(), note);
+    }
+    else
+    {
+        wasOnCard_ = false;
+    }
+
+    // held controls only while the level runs; a pause lets them all go
+    const auto held = body_.controls();
+    const bool live = inGame && game_->isRunning();
+    game_->setControl(FluxRunner::Control::Left, live && held.left);
+    game_->setControl(FluxRunner::Control::Right, live && held.right);
+    game_->setControl(FluxRunner::Control::Jump, live && held.jump);
+    game_->setControl(FluxRunner::Control::Down, live && held.down);
+
+    for (const auto event : body_.takeEvents())
+    {
+        switch (event)
+        {
+            case KinectBody::Event::Fire:
+                if (live)
+                    game_->setControl(FluxRunner::Control::Fire, true);
+                break;
+            case KinectBody::Event::Hold:
+                if (inGame && (game_->isRunning() || game_->isPaused()))
+                    game_->setControl(FluxRunner::Control::Pause, true);
+                else if (!inGame)
+                    confirm();
+                break;
+        }
+    }
+    updateKinectStatus();
+}
+
+void FluxRunnerPanel::updateKinectStatus()
+{
+    QString text;
+    bool holding = false;
+    if (kinectMode_)
+    {
+        switch (kinect_->state())
+        {
+            case KinectSensor::State::Off:
+                break;
+            case KinectSensor::State::Unavailable:
+                text = tr("Kinect: the Kinect for Windows Runtime 1.8 is not installed");
+                break;
+            case KinectSensor::State::NoSensor:
+                text = tr("Kinect: looking for the sensor…");
+                break;
+            case KinectSensor::State::NoPlayer:
+                text = tr("Kinect: stand in front of the sensor, with your feet in view");
+                break;
+            case KinectSensor::State::Tracking:
+                if (!body_.legsInView())
+                {
+                    text = tr("Kinect: step back until your feet are in view");
+                }
+                else if (atIntro())
+                {
+                    text = tr("Kinect: raise both hands to start the run");
+                    holding = true;
+                }
+                else if (!result_->isHidden())
+                {
+                    text = next_->isHidden() ? tr("Kinect: raise both hands to play again")
+                                             : tr("Kinect: raise both hands for the next level");
+                    holding = true;
+                }
+                else
+                {
+                    text = tr("Kinect: you're in view");
+                }
+                break;
+        }
+    }
+
+    if (kinectStatus_->text() != text)
+        kinectStatus_->setText(text);
+    kinectStatus_->setVisible(!text.isEmpty());
+    holdBar_->setVisible(holding && !text.isEmpty());
+    if (holding)
+        holdBar_->setValue(qRound(100 * body_.holdProgress()));
 }

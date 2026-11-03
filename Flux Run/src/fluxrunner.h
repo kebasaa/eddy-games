@@ -30,7 +30,12 @@
 #include <QPointF>
 #include <QWidget>
 
+#include "kinectbody.h"
+#include "kinectsensor.h"
+
 class FakeLoading;
+class HowToBox;
+class QButtonGroup;
 class QLabel;
 class QProgressBar;
 class QPushButton;
@@ -80,6 +85,9 @@ public:
         bool timedOut;      // the last life went to the deadline
     };
 
+    /// what the player can do, from the keyboard or the Kinect
+    enum class Control { Left, Right, Jump, Down, Fire, Pause };
+
     explicit FluxRunner(QWidget* parent = nullptr);
 
     /// a new run: three lives, no score, one of the two figures, level 1
@@ -88,6 +96,23 @@ public:
     void nextLevel();
     void stop();
     bool isPaused() const;
+    bool isRunning() const;
+    /// the title card before a level or a new life is up
+    bool onCard() const;
+
+    /// a control held or let go by something other than the keyboard;
+    /// repeating the same state does nothing, and Fire and Pause act on
+    /// down only
+    void setControl(Control control, bool down);
+    /// off while the Kinect plays: the movement and filter keys do nothing,
+    /// P and Esc still pause
+    void setKeyboardMovement(bool enabled);
+    /// keeps the title card up, with a note on it, until let go
+    void setCardHold(bool hold, const QString& note = QString());
+    /// pauses a running level, with why in place of the usual pause line
+    void pause(const QString& why);
+    /// the line under the pause screen that says how to carry on
+    void setPauseHint(const QString& hint);
 
     QSize sizeHint() const override;
 
@@ -371,6 +396,8 @@ private:
     void reachTower();
     void finishLevel(bool cleared);
     void togglePause();
+    void press(Control control);
+    void release(Control control);
     void addPop(const QPointF& world, const QString& text, const QColor& color);
     void announce(const QString& text, const QColor& color);
     void noticeDanger();
@@ -483,6 +510,10 @@ private:
     qreal bannerAge_;
     QString cardLine_;
     QString pauseLine_;
+    QString pauseHint_;
+    QString cardNote_;
+    bool cardHeld_;
+    bool keyboardMovement_;
 
     // this level
     int lives_;
@@ -523,6 +554,8 @@ public:
     void reset();
     /// on the intro, with nothing loading or running
     bool atIntro() const;
+    /// play with the Kinect rather than the keyboard, if its runtime is there
+    void useKinect();
 
 signals:
     void quitRequested();
@@ -535,12 +568,21 @@ private:
     void showResult(const FluxRunner::Result& result);
     void showGame();
     void showMenu();
+    void confirm();
+
+    /// the "How to play" box, for the keyboard or the Kinect
+    void showHowTo(bool kinect);
+    void setKinectMode(bool on);
+    void setModeEnabled(bool enabled);
+    void kinectStateChanged(KinectSensor::State state);
+    void kinectFrame(const KinectSkeleton& skeleton);
+    void updateKinectStatus();
 
     QStackedWidget* stack_;
     QWidget* menu_;
     FakeLoading* loading_;
     QLabel* intro_;
-    QLabel* controls_;
+    HowToBox* controls_;
     QPushButton* startButton_;
     QProgressBar* bar_;
     QLabel* status_;
@@ -551,6 +593,16 @@ private:
     QLabel* tag_;
     QPushButton* again_;
     QPushButton* next_;
+
+    QPushButton* keyboardButton_;
+    QPushButton* kinectButton_;
+    QButtonGroup* mode_;
+    QLabel* kinectStatus_;
+    QProgressBar* holdBar_;
+    KinectSensor* kinect_;
+    KinectBody body_;
+    bool kinectMode_;
+    bool wasOnCard_;
 };
 
 #endif // FLUXRUNNER_H

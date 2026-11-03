@@ -119,6 +119,11 @@ QIcon FluxRunWindow::appIcon()
     return icon;
 }
 
+void FluxRunWindow::useKinect()
+{
+    panel_->useKinect();
+}
+
 void FluxRunWindow::toggleFullScreen()
 {
     if (isFullScreen())
