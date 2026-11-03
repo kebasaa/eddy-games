@@ -663,6 +663,11 @@ DespikeArena::DespikeArena(QWidget *parent) :
 void DespikeArena::start()
 {
     health_ = START_HEALTH;
+    died_ = false;
+    resultSent_ = true;
+    harmCount_.fill(0);
+    harmDamage_.fill(0);
+    lastHarm_ = -1;
     ammo_ = START_AMMO;
     rockets_ = 0;
     points_ = 0;
@@ -759,6 +764,7 @@ void DespikeArena::stop()
 {
     timer_->stop();
     state_ = State::Idle;
+    resultSent_ = true;
     spikes_.clear();
     ammoSpikes_.clear();
     stars_.clear();
@@ -983,10 +989,16 @@ void DespikeArena::age(qreal dt)
         if (spike.age > spike.lifetime || spike.x < HEAD_RADIUS)
         {
             const bool rimed = spike.kind == Spike::Kind::Rimed;
+            const int damage = rimed ? RIME_ESCAPE_DAMAGE : ESCAPE_DAMAGE;
+            const auto plot = plotRect();
+            const QPointF head = headPos(spike);
+            addPop(QPointF(std::clamp(head.x(), 60.0, plot.width() - 60.0),
+                           std::clamp(head.y(), plot.top() + 30.0, plot.bottom() - 10.0)),
+                   tr("ESCAPED \u2212%1").arg(damage), DANGER);
             spikes_.removeAt(i);
             ++escaped_;
             sound("escape");
-            hurt(rimed ? RIME_ESCAPE_DAMAGE : ESCAPE_DAMAGE);
+            hurt(damage, rimed ? IcedEscaped : Escaped);
         }
     }
 
@@ -1019,7 +1031,7 @@ void DespikeArena::age(qreal dt)
             dropouts_.removeAt(i);
             ++gapsLost_;
             sound("gap_lost");
-            hurt(GAP_DAMAGE);
+            hurt(GAP_DAMAGE, GapLost);
         }
     }
 
@@ -1201,7 +1213,7 @@ void DespikeArena::paintRotor(QPainter &p) const
     p.restore();
 }
 
-void DespikeArena::hurt(int amount)
+void DespikeArena::hurt(int amount, Harm harm)
 {
     // under the shield an escape still counts, it just costs nothing
     if (hasBuff(PowerUp::Kind::Invulnerable))
@@ -1210,19 +1222,136 @@ void DespikeArena::hurt(int amount)
         flash_ = FLASH_S;
         return;
     }
+    const int lost = std::min(amount, health_);
+    ++harmCount_[harm];
+    harmDamage_[harm] += lost;
+    lastHarm_ = harm;
     health_ = std::max(health_ - amount, 0);
     flashWhite_ = false;
     flash_ = amount > ESCAPE_DAMAGE ? 1.6 * FLASH_S : FLASH_S;
 }
 
+//> The end of a round, won or lost, does not jump straight to the result:
+//> the arena stops where it is, says what happened and where the health
+//> went, and waits for Esc (or both hands up) before it reports.
 void DespikeArena::endRound(bool died)
 {
     timer_->stop();
     state_ = State::Over;
+    died_ = died;
+    resultSent_ = false;
     sound(died ? "round_died" : "round_won");
+    update();
+}
+
+bool DespikeArena::isFinished() const
+{
+    return state_ == State::Over && !resultSent_;
+}
+
+void DespikeArena::finish()
+{
+    if (!isFinished())
+        return;
+    resultSent_ = true;
     const int score = points_ - VALID_DATA_PENALTY * validRemoved_;
     emit gameOver(score, despiked_, escaped_, validRemoved_, shots_,
-                  gapsSealed_, gapsLost_, rotations_, died);
+                  gapsSealed_, gapsLost_, rotations_, died_);
+}
+
+// the frozen end of a round: what happened, where the health went, and how
+// to go on
+void DespikeArena::paintEnd(QPainter &p) const
+{
+    const auto plot = plotRect();
+    p.fillRect(plot, QColor(0, 0, 0, 205));
+
+    auto big = font();
+    big.setBold(true);
+    big.setPointSize(40);
+    p.setFont(big);
+    p.setPen(died_ ? DANGER : AMBER);
+    const qreal titleHeight = p.fontMetrics().height();
+    qreal y = plot.top() + 0.12 * plot.height();
+    p.drawText(QRectF(plot.left(), y, plot.width(), titleHeight), Qt::AlignCenter,
+               died_ ? tr("OVERRUN") : tr("ROUND SURVIVED"));
+    y += titleHeight + 6;
+
+    auto line = font();
+    line.setBold(true);
+    p.setFont(line);
+    const qreal lineHeight = p.fontMetrics().height() + 4;
+    auto say = [&](const QString& text, const QColor& colour)
+    {
+        p.setPen(colour);
+        p.drawText(QRectF(plot.left() + 20, y, plot.width() - 40, lineHeight), Qt::AlignCenter, text);
+        y += lineHeight;
+    };
+
+    auto what = [this](int harm, int count)
+    {
+        switch (harm)
+        {
+            case Escaped:
+                return count == 1 ? tr("1 demon got away") : tr("%1 demons got away").arg(count);
+            case IcedEscaped:
+                return count == 1 ? tr("1 iced demon got away") : tr("%1 iced demons got away").arg(count);
+            default:
+                return count == 1 ? tr("1 -9999 gap scrolled off unfilled")
+                                  : tr("%1 -9999 gaps scrolled off unfilled").arg(count);
+        }
+    };
+
+    if (died_)
+    {
+        say(tr("Your health ran out."), QColor(235, 235, 235));
+        if (lastHarm_ == Escaped)
+            say(tr("The last blow: a demon got away (\u2212%1).").arg(ESCAPE_DAMAGE), DANGER);
+        else if (lastHarm_ == IcedEscaped)
+            say(tr("The last blow: an iced demon got away (\u2212%1).").arg(RIME_ESCAPE_DAMAGE), DANGER);
+        else if (lastHarm_ == GapLost)
+            say(tr("The last blow: a -9999 gap scrolled off unfilled (\u2212%1).").arg(GAP_DAMAGE), DANGER);
+    }
+    else
+    {
+        say(tr("%1 seconds of w\u2032 despiked, with %2 health left.").arg(qRound(ROUND_S)).arg(health_),
+            QColor(235, 235, 235));
+    }
+
+    // where the health went
+    QStringList losses;
+    int worst = -1;
+    for (int harm = 0; harm < HarmCount; ++harm)
+    {
+        if (harmCount_[harm] == 0)
+            continue;
+        losses << QStringLiteral("%1 (\u2212%2)").arg(what(harm, harmCount_[harm])).arg(harmDamage_[harm]);
+        if (worst < 0 || harmDamage_[harm] > harmDamage_[worst])
+            worst = harm;
+    }
+    y += 6;
+    say(losses.isEmpty() ? tr("Health lost: none at all.") : tr("Health lost: %1").arg(losses.join(QStringLiteral(" \u00b7 "))),
+        QColor(200, 200, 200));
+
+    // what would have helped most
+    if (died_ && worst >= 0)
+    {
+        QString tip;
+        if (worst == Escaped)
+            tip = mouseEnabled_ ? tr("Tip: shoot each demon before it floats off the top or out on the left.")
+                                : tr("Tip: flick at each demon before it floats off the top or out on the left.");
+        else if (worst == IcedEscaped)
+            tip = tr("Tip: the iced demons take two hits and cost the most when they get away; shoot them first.");
+        else
+            tip = mouseEnabled_ ? tr("Tip: keep clicking a -9999 gap until it is filled, before it scrolls away.")
+                                : tr("Tip: keep shooting a -9999 gap until it is filled, before it scrolls away.");
+        say(tip, AMBER);
+    }
+
+    y = plot.bottom() - 2.2 * lineHeight;
+    say(mouseEnabled_ ? tr("Press Esc for your result")
+                      : tr("Press Esc, or hold both hands up, for your result"),
+        QColor(255, 220, 120));
 }
 
 void DespikeArena::addPop(const QPointF &pos, const QString &text, const QColor &color)
@@ -1833,10 +1962,12 @@ void DespikeArena::paintEvent(QPaintEvent *event)
         }
     }
 
-    if (kinectAim_ && state_ != State::Idle)
+    if (kinectAim_ && state_ == State::Running)
         paintCrosshair(p, aimPoint());
 
     paintHud(p);
+    if (state_ == State::Over)
+        paintEnd(p);
 }
 
 // the Kinect's cross: a ring with ticks, light on dark with a dark outline

@@ -1052,7 +1052,10 @@ void DespikingArenaWindow::toggleFullScreen()
 
 void DespikingArenaWindow::escape()
 {
-    if (atIntro())
+    // a finished round goes on to its result; otherwise back, or out
+    if (stack_->currentWidget() == arena_ && arena_->isFinished())
+        arena_->finish();
+    else if (atIntro())
         close();
     else
         reset();
@@ -1080,7 +1083,8 @@ void DespikingArenaWindow::showHowTo(bool kinect)
             { tr("Level the sonic"), tr("When the plot tilts, shoot the spinning ⟲ axes to "
                                         "rotate the wind.") },
             spare
-        }, tr("Esc gives up a round · M mutes the sound · F11 window or full screen · Ctrl+Q quits"));
+        }, tr("Esc gives up a round, and at its end shows your result · M mutes the sound · "
+              "F11 window or full screen · Ctrl+Q quits"));
         return;
     }
     controlsText_->setContent(tr("How to play with the Kinect"), goal, {
@@ -1156,8 +1160,10 @@ void DespikingArenaWindow::kinectFrame(const KinectSkeleton &skeleton)
                 }
                 break;
             case KinectAim::Event::Kind::Confirm:
-                // "OK" on the menu: launch, or another round
-                if (!playing && atIntro() && !playerName().isEmpty())
+                // "OK": on from a finished round, and on the menu launch, or another round
+                if (playing && arena_->isFinished())
+                    arena_->finish();
+                else if (!playing && atIntro() && !playerName().isEmpty())
                     launch();
                 else if (!playing && !result_->isHidden())
                     startGame();

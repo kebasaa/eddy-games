@@ -30,6 +30,7 @@
 #include <QPointF>
 #include <QWidget>
 
+#include <array>
 #include <optional>
 
 class QTimer;
@@ -51,6 +52,11 @@ public:
     void stop();
     /// a round is under way (counting down or running)
     bool isPlaying() const;
+    /// the round is over, frozen on its last moment with what happened,
+    /// until it is let go
+    bool isFinished() const;
+    /// on from a finished round: its result is reported (gameOver)
+    void finish();
 
     /// off while the Kinect plays: clicks in the arena then do nothing
     void setMouseEnabled(bool enabled);
@@ -157,7 +163,10 @@ private:
     qreal timeScale() const;
     bool hasBuff(PowerUp::Kind kind) const;
     int damage() const;
-    void hurt(int amount);
+    // what costs health, counted for the end of the round
+    enum Harm { Escaped, IcedEscaped, GapLost, HarmCount };
+    void hurt(int amount, Harm harm);
+    void paintEnd(QPainter& p) const;
     void applyPowerUp(const PowerUp& powerUp);
     void killSpike(int index, bool charge, bool announce);
     void sealDropout(int index, bool charge, bool announce);
@@ -244,6 +253,12 @@ private:
     int shots_;
     int gapsSealed_;
     int gapsLost_;
+    // the round's end, held until it is let go, and what the health went on
+    bool died_ = false;
+    bool resultSent_ = true;
+    std::array<int, HarmCount> harmCount_ {};
+    std::array<int, HarmCount> harmDamage_ {};
+    int lastHarm_ = -1;
 
     bool mouseEnabled_ = true;
     // the tilted sonic: the plot turned out of level, the series offset,
