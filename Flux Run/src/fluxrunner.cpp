@@ -101,6 +101,16 @@ const qreal STEP_UP = 10.0;
 const qreal AIR_STEP_UP = 3.0;
 const qreal SNAP_DOWN = 10.0;
 const qreal PLAYER_HALF_W = 11.0;
+
+// the rover: twice the runner's figure, wheels to mast tip; it turns up in
+// about one level in three and drives at a quarter of a run
+const qreal ROVER_HEIGHT = 128.0;
+const qreal ROVER_SPEED = 60.0;
+const qreal ROVER_CHANCE = 1.0 / 3.0;
+// where its deck is, from the picture: the top of the chassis bar, as a
+// share of the visible height above the wheels, and of the visible width
+const qreal ROVER_DECK_SHARE = 0.41;
+const qreal ROVER_DECK_HALF_SHARE = 0.44;
 const qreal PLAYER_HEIGHT = 56.0;
 const qreal CROUCH_HEIGHT = 36.0;
 const qreal DEATH_DEPTH = 70.0;
@@ -214,7 +224,8 @@ constexpr int CAP_ZONE_PIT = 4;                 // 96 px: 74 % of it in a 48 px/
 constexpr qreal CAP_LANDING_RISE = 56.0;
 constexpr qreal CAP_RISE = 112.0;               // 74 % of the apex
 constexpr qreal CAP_GUST = 48.0;                // a fifth of the run speed
-constexpr qreal CAP_KICK = 560.0;               // below the jump itself
+constexpr qreal EDDY_SPEED_FACTOR = 2.2;        // how fast an eddy may throw the runner sideways
+constexpr qreal CAP_KICK = 840.0;               // the hardest shove; upwards it never beats a jump
 constexpr qreal CAP_MOVING_AMPLITUDE = 48.0;
 constexpr qreal CAP_MOVING_PERIOD = 2.4;        // the shortest
 constexpr int CAP_PAD = 4;                      // a run-up and somewhere to land
@@ -230,7 +241,7 @@ constexpr qreal REACH_SHARE = 0.75;
 static_assert(CAP_RISE <= REACH_SHARE * JUMP_V * JUMP_V / (2.0 * G_RISE),
               "a wall the jump cannot clear with room to spare");
 static_assert(CAP_GUST <= 0.2 * MAX_RUN, "a headwind stronger than the caps allow for");
-static_assert(CAP_KICK < JUMP_V, "an eddy that outdoes the jump");
+static_assert(CAP_KICK <= 1.5 * JUMP_V, "an eddy that throws the runner further than a jump and a half");
 static_assert(CAP_SWARM_SPEED < 0.5 * MAX_RUN, "a swarm the player cannot outrun");
 static_assert(CAP_TRACTOR_SPEED <= 0.5 * MAX_RUN, "a tractor too fast to react to");
 
@@ -382,6 +393,66 @@ const std::array<HatSpot, FrameCount> HAT_SPOTS { {
     { 0, -60 }, { 0, -60 }, { 0, -60 }, { 0, -60 },
     { -4, -53 }, { 0, -46 }, { 0, 0 }, { 0, -57 }
 } };
+
+// The rover picture (img/ethz_rover.png), cropped to what is visible and
+// rescaled once per device pixel ratio to ROVER_HEIGHT. It is never mirrored,
+// so the ETHZ on its side stays readable: going left, it reverses.
+class RoverSprite
+{
+public:
+    static RoverSprite& instance()
+    {
+        static RoverSprite sprite;
+        return sprite;
+    }
+
+    bool valid() const { return !source_.isNull(); }
+    // visible width over height
+    qreal aspect() const { return valid() ? qreal(source_.width()) / source_.height() : 1.33; }
+
+    const QPixmap& pixmap(qreal dpr)
+    {
+        if (dpr != dpr_)
+        {
+            dpr_ = dpr;
+            pixmap_ = QPixmap::fromImage(source_.scaledToHeight(qRound(ROVER_HEIGHT * dpr),
+                                                                Qt::SmoothTransformation));
+            pixmap_.setDevicePixelRatio(dpr);
+        }
+        return pixmap_;
+    }
+
+private:
+    RoverSprite()
+    {
+        const QImage image = QImage(QStringLiteral(":/icons/rover"))
+                                 .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        if (image.isNull())
+            return;
+        // what is not transparent, so that the wheels stand on the ground
+        int left = image.width(), right = -1, top = image.height(), bottom = -1;
+        for (int y = 0; y < image.height(); ++y)
+        {
+            const auto* line = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+            for (int x = 0; x < image.width(); ++x)
+            {
+                if (qAlpha(line[x]) > 40)
+                {
+                    left = std::min(left, x);
+                    right = std::max(right, x);
+                    top = std::min(top, y);
+                    bottom = std::max(bottom, y);
+                }
+            }
+        }
+        if (right >= left && bottom >= top)
+            source_ = image.copy(left, top, right - left + 1, bottom - top + 1);
+    }
+
+    QImage source_;
+    qreal dpr_ = 0.0;
+    QPixmap pixmap_;
+};
 
 // A figure strip: square cells side by side, 2x of the game's 64 x 64
 // cell, feet on the bottom row. It is rescaled once per device pixel ratio,
@@ -827,6 +898,22 @@ const QStringList& blockPops()
 }
 
 // the hard hat
+// a line for each hat, said when it goes on
+QString hatLine(int style)
+{
+    static const QStringList lines {
+        QStringLiteral("BASEBALL CAP ON! BRIM TO THE FRONT!"),
+        QStringLiteral("YEE-HAW! COWBOY HAT ON!"),
+        QStringLiteral("¡SOMBRERO! SHADE FOR THE DESERT RUN!"),
+        QStringLiteral("PITH HELMET ON! READY FOR THE SAVANNA!"),
+        QStringLiteral("WOOLLY HAT ON! THE EARS STAY WARM!"),
+        QStringLiteral("TYROLEAN HAT! FEATHER AND ALL!"),
+        QStringLiteral("RANGER HAT ON! THE FOREST IS IN GOOD HANDS!"),
+        QStringLiteral("SOU'WESTER ON! LET IT RAIN!")
+    };
+    return lines.value(style, lines.first());
+}
+
 const QStringList& hatPops()
 {
     static const QStringList list {
@@ -2621,6 +2708,7 @@ FluxRunner::FluxRunner(QWidget* parent) :
     facingLeft_(false),
     crouching_(false),
     power_(Power::Small),
+    hatStyle_(HatStyle::Cap),
     player_({ QPointF(), QPointF(), PLAYER_HALF_W, PLAYER_HEIGHT, false }),
     cameraX_(0.0),
     stompChain_(0),
@@ -2688,6 +2776,10 @@ FluxRunner::FluxRunner(QWidget* parent) :
     pauseHint_ = tr("P, Esc or a click to carry on · Q to give up the run");
     cardHeld_ = false;
     keyboardMovement_ = true;
+
+    hasRover_ = false;
+    rover_ = Rover { 0.0, 0.0, 1, 0.0, 0.0 };
+    onRover_ = false;
 
     // any size: the view is scaled to the height, and as wide as that allows
     setMinimumSize(320, 240);
@@ -2837,6 +2929,7 @@ void FluxRunner::startLevel(int level)
         generateLevel(false);
     buildSamples();
     placeThings();
+    placeRover();
     if (firstSite_.isEmpty())
         firstSite_ = siteName_;
 
@@ -2891,6 +2984,7 @@ void FluxRunner::stop()
 {
     timer_->stop();
     state_ = State::Idle;
+    GameAudio::instance().setLoop(QStringLiteral("rover_hum"), false);
     held_ = 0;
     foes_.clear();
     pickups_.clear();
@@ -2939,7 +3033,7 @@ FluxRunner::LevelSpec FluxRunner::specFor(int level)
     s.zoneStrengthMin = at(0.4, 0.7);
     s.zoneStrengthMax = at(0.7, 1.0);
     s.gustMax = std::min(at(30.0, 48.0), CAP_GUST);
-    s.eddyKick = std::min(at(420.0, 560.0), CAP_KICK);
+    s.eddyKick = std::min(at(630.0, 840.0), CAP_KICK);
     s.eddyIntervalMin = at(1.6, 1.0);
     s.eddyIntervalMax = at(2.8, 2.0);
     s.maxEddies = atInt(4, 5);
@@ -2959,7 +3053,46 @@ FluxRunner::LevelSpec FluxRunner::specFor(int level)
     s.coinRowChance = at(0.6, 0.45);
     s.deadlinePerSlot = std::max(at(0.95, 0.65), CAP_DEADLINE_PER_SLOT);
     s.pointsFactor = 1.0 + 0.25 * (level - 1);
+
+    //> From level 6 to 16 a second ramp: what is already at its cap (pit
+    //> width, rises, gusts) stays there, so every level can still be
+    //> cleared; what climbs is how much there is of everything, and how
+    //> little help.
+    const qreal u = laterShare(level);
+    if (u > 0.0)
+    {
+        auto later = [u](qreal a, qreal b) { return a + (b - a) * u; };
+        auto laterInt = [u](int a, int b) { return static_cast<int>(std::round(a + (b - a) * u)); };
+        s.pitsPer100 = later(4.5, 6.0);
+        s.wallsPer100 = later(3.75, 5.0);
+        s.dangersPer100 = later(2.5, 4.0);
+        s.puffsPer100 = later(5.0, 8.0);
+        s.reviewerGapMin = laterInt(7, 5);
+        s.reviewerGapMax = laterInt(11, 8);
+        s.bubbleChance = later(0.8, 0.95);
+        s.movingMin = laterInt(3, 4);
+        s.movingMax = laterInt(5, 7);
+        s.eddyIntervalMin = later(1.0, 0.7);
+        s.eddyIntervalMax = later(2.0, 1.4);
+        s.maxEddies = laterInt(5, 7);
+        s.zoneStrengthMin = later(0.7, 1.0);
+        s.showersMin = laterInt(3, 4);
+        s.showersMax = laterInt(4, 5);
+        s.hats = laterInt(2, 1);
+        // past halfway a filter, and a coffee, only every other level
+        s.filters = (u > 0.5 && level % 2 == 1) ? 0 : 1;
+        s.coffees = (u > 0.5 && level % 2 == 0) ? 0 : 1;
+        s.maxBlocks = laterInt(12, 8);
+        s.coinRowChance = later(0.45, 0.35);
+        s.deadlinePerSlot = std::max(later(0.65, 0.625), CAP_DEADLINE_PER_SLOT);
+    }
     return s;
+}
+
+// how far along the second ramp a level is: 0 up to level 6, 1 from level 16
+qreal FluxRunner::laterShare(int level)
+{
+    return std::clamp((level - 6) / 10.0, 0.0, 1.0);
 }
 
 void FluxRunner::drawSetting()
@@ -3870,9 +4003,12 @@ void FluxRunner::placeThings()
         if (best >= 0)
             items[best] = item;
     };
-    nearestTo(LEAD + data / 8, Item::Hat);
-    nearestTo(checkpointColumn_ + 24, Item::Hat);
-    nearestTo(LEAD + data * 2 / 5, Item::Filter);
+    if (spec_.hats > 0)
+        nearestTo(LEAD + data / 8, Item::Hat);
+    if (spec_.hats > 1)
+        nearestTo(checkpointColumn_ + 24, Item::Hat);
+    if (spec_.filters > 0)
+        nearestTo(LEAD + data * 2 / 5, Item::Filter);
     for (int i = 1; i < spec_.filters; ++i)
         nearestTo(LEAD + data * 3 / 4, Item::Filter);
     for (int i = 0; i < spec_.coffees; ++i)
@@ -4074,6 +4210,10 @@ void FluxRunner::tick()
         sky_ = mix(sky_, target, std::min(1.0, dt / 0.6));
     }
 
+    // the rover hums only while the level runs
+    if (state_ != State::Running)
+        GameAudio::instance().setLoop(QStringLiteral("rover_hum"), false);
+
     switch (state_)
     {
         case State::Card:
@@ -4259,6 +4399,7 @@ void FluxRunner::step(qreal dt)
         block.bump = std::max(block.bump - 40.0 * dt, 0.0);
 
     updateAtmosphere(dt);
+    updateRover(dt);
 
     const qreal previousFeet = player_.feet.y();
     updatePlayer(dt);
@@ -4575,8 +4716,9 @@ void FluxRunner::updatePlayer(qreal dt)
             kick.setY(std::min(kick.y(), 0.0));
         }
         // the whole kick sideways, enough to throw a runner back against
-        // the run for a moment rather than only slow them
-        vx = std::clamp(vx + kick.x(), -1.6 * maxRun, 1.6 * maxRun);
+        // the run for a moment rather than only slow them; upwards it is
+        // capped at a jump below
+        vx = std::clamp(vx + kick.x(), -EDDY_SPEED_FACTOR * maxRun, EDDY_SPEED_FACTOR * maxRun);
         vy = std::max(vy + kick.y(), -JUMP_V);
         if (kick.y() < -150.0)
         {
@@ -4591,8 +4733,34 @@ void FluxRunner::updatePlayer(qreal dt)
     const int zone = zoneAt(b.feet.x());
     const qreal drift = zone >= 0 ? gust(zone) : 0.0;
     b.vel = QPointF(vx + drift, vy);
+    // riding the rover, the runner goes where it goes
+    if (onRover_ && hasRover_)
+        b.feet.setX(b.feet.x() + rover_.dir * ROVER_SPEED * dt);
+    const qreal feetBefore = b.feet.y();
     const Move move = moveBody(b, dt, b.grounded ? STEP_UP : AIR_STEP_UP);
     b.vel.setX(move.hitWall ? 0.0 : b.vel.x() - drift);
+
+    //> The rover's deck is solid from above and nothing else: falling onto
+    //> it, or standing on it, the runner stays on top; from the side or
+    //> from below they pass through, so it never blocks the way.
+    bool riding = false;
+    if (hasRover_ && b.vel.y() >= 0.0)
+    {
+        const qreal width = ROVER_HEIGHT * RoverSprite::instance().aspect();
+        const qreal deck = rover_.ground - ROVER_DECK_SHARE * ROVER_HEIGHT;
+        const qreal half = ROVER_DECK_HALF_SHARE * width;
+        if (std::abs(b.feet.x() - rover_.x) <= half && feetBefore <= deck + 1.0
+            && b.feet.y() >= deck)
+        {
+            b.feet.setY(deck);
+            b.vel.setY(0.0);
+            b.grounded = true;
+            riding = true;
+            if (!onRover_)
+                sound("rover_beep");
+        }
+    }
+    onRover_ = riding;
 
     if (b.grounded)
     {
@@ -4866,8 +5034,12 @@ void FluxRunner::updatePickups(qreal dt)
         {
             case Item::Hat:
                 if (power_ == Power::Small)
+                {
                     power_ = Power::Hat;
-                addPop(where, pickFresh(hatPops()), HAT_YELLOW);
+                    hatStyle_ = pickup.hat;
+                }
+                addPop(where, chance(0.7) ? hatLine(static_cast<int>(pickup.hat))
+                                          : pickFresh(hatPops()), HAT_YELLOW);
                 sound("hat_on");
                 break;
             case Item::Filter:
@@ -5072,7 +5244,7 @@ void FluxRunner::bumpBlock(int index)
     if (item == Item::Hat && power_ != Power::Small)
         item = Item::Filter;
     pickups_.append({ item, { QPointF(top.x(), top.y() + 18.0), QPointF(), 9.0, 18.0, true },
-                      0.0, 1 });
+                      0.0, 1, siteHat() });
     block.used = true;
     sound("item_appears");
 }
@@ -5512,6 +5684,7 @@ void FluxRunner::paintEvent(QPaintEvent *event)
     p.translate(-std::round(cameraX_), 0.0);
     paintAtmosphereBack(p);
     paintGround(p);
+    paintRover(p);
     paintThings(p);
     paintFoes(p);
     paintEddies(p);
@@ -6521,10 +6694,7 @@ void FluxRunner::paintThings(QPainter &p) const
         switch (pickup.kind)
         {
             case Item::Hat:
-                p.setPen(QPen(HAT_YELLOW.darker(150), 1));
-                p.setBrush(HAT_YELLOW);
-                p.drawChord(QRectF(f.x() - 9, f.y() - 16, 18, 22), 0, 180 * 16);
-                p.drawRect(QRectF(f.x() - 11, f.y() - 6, 22, 3));
+                paintHat(p, pickup.hat, QPointF(f.x(), f.y() - 3), pickup.facing < 0);
                 break;
             case Item::Filter:
             {
@@ -6988,17 +7158,345 @@ void FluxRunner::paintPlayer(QPainter &p) const
         const HatSpot spot = HAT_SPOTS[frame];
         const qreal hx = player_.feet.x() + (facingLeft_ ? -spot.dx : spot.dx);
         const qreal top = player_.feet.y() + spot.top;
-        const QColor colour = power_ == Power::Hat ? HAT_YELLOW : FILTER_ORANGE;
-        p.setPen(QPen(colour.darker(150), 1));
-        p.setBrush(colour);
-        p.drawChord(QRectF(hx - 11, top - 4, 22, 18), 0, 180 * 16);
-        p.drawRect(QRectF(hx - 14, top + 4, 28, 3));
+        if (power_ == Power::Hat)
+        {
+            paintHat(p, hatStyle_, QPointF(hx, top + 5), facingLeft_);
+        }
+        else
+        {
+            p.setPen(QPen(FILTER_ORANGE.darker(150), 1));
+            p.setBrush(FILTER_ORANGE);
+            p.drawChord(QRectF(hx - 11, top - 4, 22, 18), 0, 180 * 16);
+            p.drawRect(QRectF(hx - 14, top + 4, 28, 3));
+        }
         if (power_ == Power::Filter)
         {
             // the sonic's three arms on top
             p.setPen(QPen(QColor(70, 70, 70), 1.4));
             for (int i = -1; i <= 1; ++i)
                 p.drawLine(QPointF(hx + i * 3, top - 4), QPointF(hx + i * 5, top - 11));
+        }
+    }
+    p.restore();
+}
+
+// The rover turns up in about one level in three, on the longest flat stretch
+// with nothing on it, and drives to and fro along it; the level's checks are
+// made without it, and it changes nothing they rely on.
+void FluxRunner::placeRover()
+{
+    hasRover_ = false;
+    onRover_ = false;
+    if (!RoverSprite::instance().valid() || !chance(ROVER_CHANCE))
+        return;
+
+    const qreal width = ROVER_HEIGHT * RoverSprite::instance().aspect();
+    const int needed = static_cast<int>(std::ceil(width / BAR_W)) + 6;
+    auto clear = [this](int c)
+    {
+        const Bar& bar = bars_.at(c);
+        if (bar.gap || bar.spike || bar.tube || bar.moving >= 0 || bar.patch >= 0)
+            return false;
+        for (const Block& block : blocks_)
+        {
+            if (std::abs(block.column - c) <= 1)
+                return false;
+        }
+        return true;
+    };
+
+    int bestStart = -1;
+    int bestLength = 0;
+    const int first = LEAD + 4;
+    const int last = std::min(towerColumn_ - 8, columnCount() - 1);
+    for (int c = first; c < last;)
+    {
+        if (!clear(c))
+        {
+            ++c;
+            continue;
+        }
+        int end = c + 1;
+        // flat enough for the wheels: no step bigger than a kerb
+        while (end < last && clear(end) && std::abs(bars_.at(end).top - bars_.at(end - 1).top) <= 8.0)
+            ++end;
+        if (end - c > bestLength)
+        {
+            bestLength = end - c;
+            bestStart = c;
+        }
+        c = end;
+    }
+    if (bestStart < 0 || bestLength < needed)
+        return;
+
+    const qreal margin = width / 2 + BAR_W;
+    rover_.minX = bestStart * BAR_W + margin;
+    rover_.maxX = (bestStart + bestLength) * BAR_W - margin;
+    rover_.x = uniform(rover_.minX, rover_.maxX);
+    rover_.dir = chance(0.5) ? 1 : -1;
+    rover_.ground = groundTop(rover_.x);
+    hasRover_ = true;
+}
+
+void FluxRunner::updateRover(qreal dt)
+{
+    if (!hasRover_)
+        return;
+    rover_.x += rover_.dir * ROVER_SPEED * dt;
+    if (rover_.x >= rover_.maxX)
+    {
+        rover_.x = rover_.maxX;
+        rover_.dir = -1;
+    }
+    else if (rover_.x <= rover_.minX)
+    {
+        rover_.x = rover_.minX;
+        rover_.dir = 1;
+    }
+    // the wheels on the highest ground under them
+    const qreal half = 0.4 * ROVER_HEIGHT * RoverSprite::instance().aspect();
+    rover_.ground = std::min({ groundTop(rover_.x - half), groundTop(rover_.x),
+                               groundTop(rover_.x + half) });
+
+    // its hum while it is in view
+    const qreal view = viewWidth();
+    const bool inView = rover_.x + half > cameraX_ && rover_.x - half < cameraX_ + view;
+    GameAudio::instance().setLoop(QStringLiteral("rover_hum"), inView && state_ == State::Running);
+}
+
+void FluxRunner::paintRover(QPainter &p) const
+{
+    if (!hasRover_)
+        return;
+    auto& sprite = RoverSprite::instance();
+    const QPixmap& pixmap = sprite.pixmap(devicePixelRatioF());
+    const qreal width = ROVER_HEIGHT * sprite.aspect();
+    // a little bounce, as the wheels go over the trace
+    const qreal bob = 0.8 * std::sin(clockTime_ * 11.0);
+    p.drawPixmap(QPointF(std::round(rover_.x - width / 2), std::round(rover_.ground - ROVER_HEIGHT + bob)),
+                 pixmap);
+}
+
+// the hat this site's loggers hold: its own, or now and then a cap
+FluxRunner::HatStyle FluxRunner::siteHat() const
+{
+    if (chance(0.25))
+        return HatStyle::Cap;
+    switch (site_)
+    {
+        case Desert:
+            return HatStyle::Sombrero;
+        case Savanna:
+            return HatStyle::Safari;
+        case Grassland:
+        case Cropland:
+            return HatStyle::Cowboy;
+        case Tundra:
+            return HatStyle::Beanie;
+        case Mountain:
+            return HatStyle::Tyrolean;
+        case Forest:
+            return HatStyle::Ranger;
+        case Wetland:
+            return HatStyle::Souwester;
+    }
+    return HatStyle::Cap;
+}
+
+// A hat, drawn facing right around base: the middle of its brim line, where
+// the old hard hat's brim sat. Facing left it is mirrored.
+void FluxRunner::paintHat(QPainter &p, HatStyle style, const QPointF &base, bool left)
+{
+    p.save();
+    p.translate(base);
+    if (left)
+        p.scale(-1.0, 1.0);
+    p.setRenderHint(QPainter::Antialiasing);
+
+    auto outline = [&p](const QColor& fill)
+    {
+        p.setPen(QPen(fill.darker(170), 1.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.setBrush(fill);
+    };
+
+    switch (style)
+    {
+        case HatStyle::Cap:
+        {
+            const QColor red(205, 45, 45);
+            outline(red);
+            p.drawChord(QRectF(-10, -11, 20, 22), 0, 180 * 16);
+            // the visor, out to the front
+            QPainterPath visor;
+            visor.moveTo(4, -1);
+            visor.quadTo(14, -3, 19, 1);
+            visor.lineTo(4, 2);
+            visor.closeSubpath();
+            p.drawPath(visor);
+            p.setBrush(red.lighter(130));
+            p.drawEllipse(QPointF(0, -11), 1.6, 1.2);
+            p.setPen(QPen(Qt::white, 1.2));
+            p.drawLine(QPointF(-6, -5), QPointF(4, -5));
+            break;
+        }
+        case HatStyle::Cowboy:
+        {
+            const QColor brown(140, 90, 45);
+            outline(brown);
+            // a brim that turns up at both ends
+            QPainterPath brim;
+            brim.moveTo(-17, -4);
+            brim.quadTo(-12, 2, 0, 2);
+            brim.quadTo(12, 2, 17, -4);
+            brim.quadTo(12, -1, 0, -1);
+            brim.quadTo(-12, -1, -17, -4);
+            p.drawPath(brim);
+            // the crown, dented on top
+            QPainterPath crown;
+            crown.moveTo(-8, -1);
+            crown.lineTo(-9, -12);
+            crown.quadTo(-4, -15, 0, -12);
+            crown.quadTo(4, -15, 9, -12);
+            crown.lineTo(8, -1);
+            crown.closeSubpath();
+            p.drawPath(crown);
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(70, 40, 20));
+            p.drawRect(QRectF(-8.5, -4, 17, 2.2));
+            break;
+        }
+        case HatStyle::Sombrero:
+        {
+            const QColor straw(230, 190, 90);
+            outline(straw);
+            // the wide brim, its edge rolled up
+            QPainterPath brim;
+            brim.moveTo(-23, -5);
+            brim.quadTo(-18, 3, 0, 3);
+            brim.quadTo(18, 3, 23, -5);
+            brim.quadTo(18, 0, 0, 0);
+            brim.quadTo(-18, 0, -23, -5);
+            p.drawPath(brim);
+            // the tall crown
+            QPainterPath crown;
+            crown.moveTo(-7, 0);
+            crown.quadTo(-8, -16, 0, -17);
+            crown.quadTo(8, -16, 7, 0);
+            crown.closeSubpath();
+            p.drawPath(crown);
+            // a red band with green stitches
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(200, 40, 40));
+            p.drawRect(QRectF(-7, -4.5, 14, 2.5));
+            p.setBrush(QColor(40, 150, 60));
+            for (int i = -2; i <= 2; ++i)
+                p.drawRect(QRectF(i * 2.6 - 0.6, -4.2, 1.2, 1.9));
+            break;
+        }
+        case HatStyle::Safari:
+        {
+            const QColor khaki(215, 195, 140);
+            outline(khaki);
+            // the short brim all round, and the high dome of a pith helmet
+            p.drawEllipse(QRectF(-16, -3, 32, 6));
+            p.drawChord(QRectF(-11, -15, 22, 28), 0, 180 * 16);
+            p.setPen(Qt::NoPen);
+            p.setBrush(khaki.darker(130));
+            p.drawRect(QRectF(-11, -3.5, 22, 2.5));
+            p.setBrush(khaki.lighter(115));
+            p.drawEllipse(QPointF(0, -14.5), 2.0, 1.2);
+            break;
+        }
+        case HatStyle::Beanie:
+        {
+            const QColor wool(60, 110, 200);
+            outline(wool);
+            // ear flaps, then the knitted dome with its turn-up and pompom
+            p.drawRoundedRect(QRectF(-11, -2, 5, 11), 2, 2);
+            p.drawRoundedRect(QRectF(6, -2, 5, 11), 2, 2);
+            p.drawChord(QRectF(-11, -14, 22, 26), 0, 180 * 16);
+            p.setBrush(Qt::white);
+            p.drawRoundedRect(QRectF(-11.5, -3.5, 23, 4), 1.5, 1.5);
+            p.setPen(QPen(wool.darker(140), 0.8));
+            for (int i = -3; i <= 3; ++i)
+                p.drawLine(QPointF(i * 2.8, -4), QPointF(i * 2.0, -12 + std::abs(i) * 0.9));
+            outline(Qt::white);
+            p.drawEllipse(QPointF(0, -15), 3.2, 3.2);
+            break;
+        }
+        case HatStyle::Tyrolean:
+        {
+            const QColor felt(60, 110, 60);
+            // the feather behind, first
+            p.setPen(QPen(QColor(120, 90, 50), 1.0));
+            p.setBrush(QColor(170, 140, 90));
+            QPainterPath feather;
+            feather.moveTo(-6, -6);
+            feather.quadTo(-14, -16, -11, -22);
+            feather.quadTo(-8, -15, -4, -8);
+            feather.closeSubpath();
+            p.drawPath(feather);
+            outline(felt);
+            // a narrow brim, up at the back, and a pinched crown
+            QPainterPath brim;
+            brim.moveTo(-15, -5);
+            brim.quadTo(-10, 1, 0, 1);
+            brim.lineTo(14, 1);
+            brim.lineTo(14, -1);
+            brim.lineTo(0, -1);
+            brim.quadTo(-10, -2, -15, -5);
+            p.drawPath(brim);
+            QPainterPath crown;
+            crown.moveTo(-8, -1);
+            crown.quadTo(-9, -11, -3, -13);
+            crown.lineTo(3, -11);
+            crown.quadTo(9, -10, 8, -1);
+            crown.closeSubpath();
+            p.drawPath(crown);
+            // the cord
+            p.setPen(QPen(QColor(200, 60, 50), 1.6));
+            p.drawLine(QPointF(-8, -3), QPointF(8, -3));
+            break;
+        }
+        case HatStyle::Ranger:
+        {
+            const QColor olive(150, 135, 85);
+            outline(olive);
+            // a flat wide brim and the four-dented peak of a campaign hat
+            p.drawRoundedRect(QRectF(-18, -1.5, 36, 3.5), 1.5, 1.5);
+            QPainterPath crown;
+            crown.moveTo(-9, -1);
+            crown.lineTo(-4, -14);
+            crown.lineTo(0, -16);
+            crown.lineTo(4, -14);
+            crown.lineTo(9, -1);
+            crown.closeSubpath();
+            p.drawPath(crown);
+            p.setPen(QPen(olive.darker(150), 0.8));
+            p.drawLine(QPointF(0, -16), QPointF(0, -6));
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(110, 70, 35));
+            p.drawRect(QRectF(-8.5, -4, 17, 2.4));
+            break;
+        }
+        case HatStyle::Souwester:
+        {
+            const QColor oilskin(245, 205, 40);
+            outline(oilskin);
+            // the brim drops long at the back to shed the rain
+            QPainterPath brim;
+            brim.moveTo(-19, 6);
+            brim.quadTo(-14, -2, 0, -1);
+            brim.quadTo(9, -1, 13, 1);
+            brim.lineTo(12, 3);
+            brim.quadTo(6, 1, 0, 2);
+            brim.quadTo(-12, 2, -19, 6);
+            p.drawPath(brim);
+            p.drawChord(QRectF(-10, -13, 20, 25), 0, 180 * 16);
+            p.setPen(QPen(oilskin.darker(150), 0.8));
+            p.drawLine(QPointF(0, -12), QPointF(0, -1));
+            break;
         }
     }
     p.restore();
@@ -7244,7 +7742,7 @@ void FluxRunner::paintOverlay(QPainter &p) const
             // the level, where and when it is, and what it is like
             p.fillRect(play, QColor(10, 10, 16, 235));
             p.setFont(title);
-            p.setPen(AMBER);
+            p.setPen(mix(AMBER, DANGER, laterShare(level_)));
             p.drawText(QRectF(0, PLAY_HEIGHT * 0.08, viewWidth(), 40), Qt::AlignCenter,
                        tr("LEVEL %1").arg(level_));
             auto name = font();

@@ -1,0 +1,140 @@
+/***************************************************************************
+  tst_levels.cpp
+  -------------------
+  Copyright © 2026,      ETH Zurich, Jonathan Muller
+
+  This file is part of EddyFlow®.
+
+  EddyFlow (TM) is free software: you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation, either version 3 of the License, or
+  (at your option) any later version. You should have received a copy
+  of the GNU General Public License along with EddyFlow (R). If not,
+  see <http://www.gnu.org/licenses/>.
+
+  EddyFlow® is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+****************************************************************************/
+
+#include <QtTest>
+
+#include "fluxrunner.h"
+
+// Builds many levels at each level number, the way the game does, and
+// checks that each one passes the game's own clearability check and that
+// the amount of trouble keeps rising with the level.
+class TestLevels : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void everyLevelBuilds();
+    void troubleKeepsRising();
+    void lessHelpLater();
+
+private:
+    struct Stats
+    {
+        qreal trouble = 0.0;    // pits, needles and foes, per 100 half-hours
+        qreal help = 0.0;       // hats, filters and coffees in the loggers
+        int failures = 0;       // builds that never passed the check
+    };
+
+    Stats build(int level, int count);
+
+    static const int LEVELS = 20;
+    static const int BUILDS = 30;
+    QList<Stats> stats_;
+};
+
+TestLevels::Stats TestLevels::build(int level, int count)
+{
+    FluxRunner runner;
+    Stats stats;
+    for (int i = 0; i < count; ++i)
+    {
+        // startLevel, without its fallback to the previous level's spec
+        runner.level_ = level;
+        runner.spec_ = FluxRunner::specFor(level);
+        runner.drawSetting();
+        bool built = false;
+        for (int attempt = 0; attempt < 20 && !built; ++attempt)
+            built = runner.generateLevel(true) && runner.verifyLevel();
+        if (!built)
+        {
+            ++stats.failures;
+            continue;
+        }
+        runner.buildSamples();
+        runner.placeThings();
+
+        int pits = 0;
+        int needles = 0;
+        for (int c = 0; c < runner.bars_.size(); ++c)
+        {
+            const bool startsGap = runner.bars_.at(c).gap && (c == 0 || !runner.bars_.at(c - 1).gap);
+            const bool startsSpike = runner.bars_.at(c).spike && (c == 0 || !runner.bars_.at(c - 1).spike);
+            pits += startsGap ? 1 : 0;
+            needles += startsSpike ? 1 : 0;
+        }
+        const qreal per100 = 100.0 / std::max(runner.dataSlots_, 1);
+        stats.trouble += (pits + needles + runner.foes_.size()) * per100;
+        for (const auto& block : runner.blocks_)
+            stats.help += block.item == FluxRunner::Item::Coin ? 0 : 1;
+    }
+    const int built = std::max(count - stats.failures, 1);
+    stats.trouble /= built;
+    stats.help /= built;
+    return stats;
+}
+
+void TestLevels::initTestCase()
+{
+    for (int level = 1; level <= LEVELS; ++level)
+        stats_.append(build(level, BUILDS));
+    for (int level = 1; level <= LEVELS; ++level)
+    {
+        const Stats& s = stats_.at(level - 1);
+        qInfo("level %2d: trouble %5.1f per 100 half-hours, help %4.2f, failed builds %d/%d",
+              level, s.trouble, s.help, s.failures, BUILDS);
+    }
+}
+
+void TestLevels::everyLevelBuilds()
+{
+    // the game falls back to the previous level's spec after twenty tries;
+    // that should be rare, never the rule
+    for (int level = 1; level <= LEVELS; ++level)
+    {
+        const int failures = stats_.at(level - 1).failures;
+        QVERIFY2(failures <= BUILDS / 10,
+                 qPrintable(QStringLiteral("level %1 failed %2 of %3 builds")
+                                .arg(level).arg(failures).arg(BUILDS)));
+    }
+}
+
+void TestLevels::troubleKeepsRising()
+{
+    // averages of thirty random levels: allow a little noise between neighbours
+    for (int level = 2; level <= LEVELS; ++level)
+    {
+        const qreal before = stats_.at(level - 2).trouble;
+        const qreal now = stats_.at(level - 1).trouble;
+        QVERIFY2(now >= 0.9 * before,
+                 qPrintable(QStringLiteral("level %1 has less trouble (%2) than level %3 (%4)")
+                                .arg(level).arg(now).arg(level - 1).arg(before)));
+    }
+    // and the second ramp really adds some
+    QVERIFY(stats_.at(15).trouble >= 1.15 * stats_.at(5).trouble);
+}
+
+void TestLevels::lessHelpLater()
+{
+    QVERIFY(stats_.at(15).help < stats_.at(5).help);
+}
+
+QTEST_MAIN(TestLevels)
+#include "tst_levels.moc"

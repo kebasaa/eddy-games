@@ -52,6 +52,8 @@ class QTimer;
 class FluxRunner : public QWidget
 {
     Q_OBJECT
+    // the level tests build levels the way startLevel does
+    friend class TestLevels;
 public:
     struct Result
     {
@@ -137,6 +139,8 @@ private:
     enum KeyBit : unsigned { KeyLeft = 1, KeyRight = 2, KeyJump = 4, KeyDown = 8 };
     enum class Power { Small, Hat, Filter };
     enum class Item { Coin, Hat, Filter, Coffee };
+    // the hats a logger can hold; each site has its own, and caps are everywhere
+    enum class HatStyle { Cap, Cowboy, Sombrero, Safari, Beanie, Tyrolean, Ranger, Souwester };
     // the shared foes first, then each site's own
     enum class FoeKind { Reviewer, Bubble, Puff, Cow, Tractor, DustDevil, Mosquito, Faller };
 
@@ -263,6 +267,7 @@ private:
         Body body;
         qreal rise;     // px risen out of the block so far
         int facing;
+        HatStyle hat;   // for a hat, which one
     };
 
     struct Shot
@@ -333,6 +338,16 @@ private:
         bool announced;
     };
 
+    // the ETHZ rover: a platform that drives to and fro along a flat stretch
+    struct Rover
+    {
+        qreal x;        // the middle of its wheelbase
+        qreal ground;   // where its wheels are
+        int dir;
+        qreal minX;
+        qreal maxX;
+    };
+
     struct Move
     {
         bool hitWall;
@@ -342,12 +357,16 @@ private:
 
     // the level
     static LevelSpec specFor(int level);
+    static qreal laterShare(int level);
     void startLevel(int level);
     void drawSetting();
     bool generateLevel(bool hazards);
     bool verifyLevel() const;
     void buildSamples();
     void placeThings();
+    void placeRover();
+    void updateRover(qreal dt);
+    void paintRover(QPainter& p) const;
     int columnCount() const { return static_cast<int>(bars_.size()); }
     int columnOf(qreal x) const;        // the half-hour under x
     int sampleOf(qreal x) const;        // the trace sample under x
@@ -422,6 +441,8 @@ private:
     void paintHud(QPainter& p) const;
     void paintOverlay(QPainter& p) const;
     int playerFrame() const;
+    HatStyle siteHat() const;
+    static void paintHat(QPainter& p, HatStyle style, const QPointF& base, bool left);
 
     State state_;
     QTimer* timer_;
@@ -440,6 +461,7 @@ private:
     bool facingLeft_;
     bool crouching_;
     Power power_;
+    HatStyle hatStyle_;     // the hat being worn, while power_ is Hat
     Body player_;
     qreal cameraX_;
     int stompChain_;
@@ -459,6 +481,9 @@ private:
     QList<MovingRun> moving_;
     QList<Shower> showers_;
     QList<Patch> patches_;
+    bool hasRover_;
+    Rover rover_;
+    bool onRover_;          // the runner is riding it
     QList<QPointF> stars_;      // the night sky, in screen fractions
     QList<int> gapEnds_;        // first column after each pit, in order
     QList<int> clusters_;       // where a clustered rhythm puts its hazards

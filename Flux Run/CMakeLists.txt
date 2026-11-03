@@ -63,4 +63,23 @@ if(BUILD_TESTING)
     target_include_directories(tst_kinectbody PRIVATE src)
     target_link_libraries(tst_kinectbody PRIVATE Qt6::Gui Qt6::Test)
     add_test(NAME tst_kinectbody COMMAND tst_kinectbody)
+
+    # the level tests need the game itself, though no window
+    qt_add_executable(tst_levels
+        tests/tst_levels.cpp
+        src/fluxrunner.cpp
+        src/eastereggwidgets.cpp
+        src/gameaudio.cpp
+        src/howtobox.cpp
+        src/kinectbody.cpp
+        src/kinectsensor.cpp
+        src/kinectskeleton.cpp
+        src/miniaudio_impl.c
+        resources.qrc
+    )
+    target_include_directories(tst_levels PRIVATE src third_party/miniaudio)
+    target_compile_definitions(tst_levels PRIVATE MA_NO_ENCODING MA_NO_FLAC)
+    target_link_libraries(tst_levels PRIVATE Qt6::Widgets Qt6::Test)
+    add_test(NAME tst_levels COMMAND tst_levels)
+    set_tests_properties(tst_levels PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 900)
 endif()
