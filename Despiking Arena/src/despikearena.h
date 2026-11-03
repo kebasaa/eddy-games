@@ -166,6 +166,8 @@ private:
                  bool hitsStars, bool charge);
     void shootAt(const QPointF& screen);
     void updateTilt(qreal dt);
+    qreal nextSample();
+    void dataEvents();
     void tiltSonic();
     void applyRotation(const QPointF& where);
     QPointF rotorPos() const;
@@ -258,6 +260,12 @@ private:
     qreal nextRotor_ = 0.0;     // seconds until a missed rotor comes round again
     int rotorLabel_ = 0;
     int rotations_ = 0;
+    // the player's data, if any: where the series reads from, and what the
+    // last sample read was
+    long long dataCursor_ = 0;
+    bool sampleSpike_ = false;
+    bool sampleMissing_ = false;
+    qreal lastDataSpike_ = -1e9;
     int streak_ = 0;            // quick kills in a row, for the chime's pitch
     qreal lastKill_ = -1e9;     // round time of the last single kill
     std::optional<QPointF> kinectAim_;

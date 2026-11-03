@@ -76,6 +76,8 @@ private:
 
     QString playerName() const;
     void choosePlayer(const QString& name);
+    void openSettings();
+    void showDataLine();
 
     QStackedWidget* stack_;
     QWidget* menu_;
@@ -102,6 +104,7 @@ private:
     ScoreBoard board_;
     QComboBox* player_;
     ScoreBox* scores_;
+    QLabel* dataLine_;
 };
 
 #endif // DESPIKINGARENAWINDOW_H

@@ -2,14 +2,29 @@
 
 Two easter eggs from the EddyFlow GUI as standalone, full-screen games:
 
-- **Flux Run** (`Flux Run/`): a side-scroller across a week of raw eddy covariance data.
-- **Despiking Arena** (`Despiking Arena/`): shoot the spike demons before they escape into your w′ series.
+- **Flux Run** (`Flux Run/`): a side-scroller across a week of raw eddy covariance data. Run to the flux tower before the deadline, with a site hat on your head and, now and then, the ETHZ rover to ride. The levels keep getting harder up to level 16.
+- **Despiking Arena** (`Despiking Arena/`): shoot the spike demons before they escape into your w′ series, and when the sonic gets knocked out of level, shoot the spinning axes to rotate the wind.
 
-Both open full-screen. F11 switches to a window and back, Ctrl+Q quits, and Esc goes back to the menu (or quits from it). In Flux Run, Esc pauses a run, and Q gives up a paused run.
+Both open full-screen, with music while you play and sound effects. F11 switches to a window and back, M mutes the sound, Ctrl+Q quits, and Esc goes back to the menu (or quits from it). In Flux Run, Esc pauses a run, and Q gives up a paused run. Each menu has a How to play box that follows the chosen controls.
+
+## Players and the Top 10
+
+Before playing, type your name, or pick it from the list of earlier players (most recent first). Every round or run goes on the game's Top 10, and the result screen says where it landed. In Flux Run you also pick your runner from three. A run can be carried on later: pick your name and press *Continue from level N*, and the same run's entry on the board goes up.
+
+The scores live in `scores.json` beside the exe, so they travel with the portable folder. If that folder is read-only, they go to `%LOCALAPPDATA%\eddy-games\<game>\` instead.
+
+## Settings, and playing on your own data
+
+The menu's *Settings* button sets the music and effects volumes. Under *Advanced — data* you can play on a column of your own raw data:
+
+1. Press *Load raw data file…* and choose an ASCII file: CSV, tab- or space-separated, such as an eddy covariance raw data export. Header lines (names, then units) are found by themselves.
+2. Pick a column from the list, which shows each one's unit, missing share and range, with a preview of the selected one.
+
+Despiking Arena then draws its line from that column. The spikes it holds become demons, and its missing stretches become drop-outs to fill in. Flux Run makes the wiggles of its ground from the column, while the level layout stays generated so every level can still be cleared. The file is only ever read, never changed; the settings (`settings.ini`, beside the scores) remember its path and reload it at the next start.
 
 ## Playing with a Kinect
 
-Both games can also be played with the original Kinect (the Xbox 360 sensor from 2011, or Kinect for Windows v1). Choose **Kinect** under *Controls* on the menu before starting, or start the exe with `--kinect`. In Kinect mode the mouse or movement keys don't control the game. Esc, F11 and Ctrl+Q still work.
+Both games can also be played with the original Kinect (the Xbox 360 sensor from 2011, or Kinect for Windows v1). Choose **Kinect** under *Controls* on the menu before starting, or start the exe with `--kinect`. In Kinect mode the mouse or movement keys don't control the game. Esc, F11, M and Ctrl+Q still work, and a name still has to be typed before the first round.
 
 **Despiking Arena**
 - Point with the hand nearer the sensor to move the cross.
@@ -32,15 +47,34 @@ What you need:
 
 ## Building (Windows)
 
-You need a Qt 6 MinGW kit with its MinGW toolchain (from the Qt online installer). CMake is taken from PATH, or else from the kit's `Tools\CMake_64`.
+You need a Qt 6 MinGW kit with its MinGW toolchain (from the Qt online installer). CMake is taken from PATH, or else from the kit's `Tools\CMake_64`. Qt Multimedia is not needed: sound goes through [miniaudio](https://miniaud.io), which is in each game's `third_party/`.
 
 ```powershell
 .\build_fluxrun.ps1
 .\build_despiking_arena.ps1
 ```
 
-Each script builds its game with CMake and assembles a portable folder, `FluxRun-portable\` or `DespikingArena-portable\`, holding the exe and the Qt runtime that `windeployqt` deploys. Copy that folder anywhere and run the exe. The build and portable folders are ignored by git.
+Each script builds its game with CMake and assembles a portable folder, `FluxRun-portable\` or `DespikingArena-portable\`. It holds the exe, the Qt runtime that `windeployqt` deploys, the `assets\` folder (music and sound effects) and the licences. Copy that folder anywhere and run the exe. The build and portable folders are ignored by git.
 
 The scripts look for Qt under `C:\Qt` and then `%USERPROFILE%\Qt`. Pass `-QtBin "C:\Qt\6.11.1\mingw_64\bin"` and `-GuiMinGwBin "C:\Qt\Tools\mingw1310_64\bin"` to choose a kit. They also accept `-Configuration Debug`, `-PortableDir`, `-BuildRoot`, `-CMake`, `-KeepBuildArtifacts` and `-SkipBuild`.
 
-The Kinect gesture recognisers have unit tests that run without a sensor. To run them, configure a game with `-DBUILD_TESTING=ON`, build it, and run `ctest` in the build folder, with the Qt kit's `bin` folder on PATH.
+`FluxRun.exe --audio-check` (or `DespikingArena.exe --audio-check`) loads every sound and reports what failed, without opening a window.
+
+### Sounds
+
+Each game plays the first `.mp3` in its `assets\` folder as its music. The sound effects in `assets\sfx\` are made by `tools\make_sfx.py` (Python, standard library only); run it again to remake them, or replace any WAV with your own of the same name.
+
+### Tests
+
+The games have unit tests that run without a window or a sensor:
+- the Kinect gesture recognisers
+- the scoreboard
+- the raw data reader, including a read-only load of a real CH-LAE file when the Z: drive is there
+- the arena's tilt
+- in Flux Run, 600 generated levels, each of which must pass the game's clearability check, with the trouble rising level by level
+
+To run them, configure a game with `-DBUILD_TESTING=ON`, build it, and run `ctest` in the build folder, with the Qt kit's `bin` folder on PATH.
+
+## Licence
+
+Both games, including their images and sound effects, are licensed under the GNU General Public License, version 3 (`LICENSE`, and a copy in each game folder). The exception is the music: the tracks in `assets\` are copyright Suno AI and not covered by the GPL (see `assets\NOTICE.txt`). The portable folders ship the GPL with the miniaudio and Qt licences.

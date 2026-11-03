@@ -377,7 +377,8 @@ private:
     struct Rover
     {
         qreal x;        // the middle of its wheelbase
-        qreal ground;   // where its wheels are
+        qreal ground;   // the line its wheels rest on, at x
+        qreal slope;    // of that line: it tilts to follow the ground
         int dir;
         qreal minX;
         qreal maxX;
@@ -642,6 +643,8 @@ private:
     void saveCheckpoint();
     void recordRun(const FluxRunner::Result& result);
     QString rankLine() const;
+    void openSettings();
+    void showDataLine();
 
     /// the "How to play" box, for the keyboard or the Kinect
     void showHowTo(bool kinect);
@@ -683,6 +686,7 @@ private:
     QList<QPushButton*> runnerButtons_;
     QPushButton* continue_;
     ScoreBox* scores_;
+    QLabel* dataLine_;
     QString runId_;     // this run's entry on the board, once it has one
     int figure_;
 };

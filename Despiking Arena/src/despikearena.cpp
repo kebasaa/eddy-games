@@ -25,6 +25,7 @@
 
 #include "eastereggwidgets.h"
 #include "gameaudio.h"
+#include "gamedata.h"
 #include "tilt.h"
 
 #include <QFontDatabase>
@@ -59,6 +60,9 @@ const qreal ROTOR_SPEED = 45.0;         // px/s, drifting left across the top
 const qreal ROTOR_RADIUS = 24.0;
 const qreal ROTOR_AGAIN_S = 3.0;
 const int ROTATE_POINTS = 5;
+
+// on the player's data, a demon from a real spike at most this often
+const qreal DATA_SPIKE_GAP_S = 0.5;
 
 // kills this close together make a streak, and the chime climbs with it
 const qreal STREAK_S = 1.2;
@@ -692,6 +696,9 @@ void DespikeArena::start()
     pops_.clear();
 
     tilt_ = tiltTarget_ = offset_ = offsetTarget_ = 0.0;
+    // each round from a different place in the player's data
+    dataCursor_ = GameData::instance().active() ? GameData::instance().randomStart(4000) : 0;
+    lastDataSpike_ = -1e9;
     tilted_ = false;
     hasRotor_ = false;
     nextTilt_ = FIRST_TILT_S;
@@ -836,11 +843,7 @@ void DespikeArena::scroll(qreal dt)
 {
     // keep one sample per STEP_PX across the current width
     const auto needed = static_cast<int>(std::ceil(plotRect().width() / STEP_PX)) + 2;
-    auto nextValue = [this]()
-    {
-        walk_ = 0.9 * walk_ + 0.35 * uniform(-1.0, 1.0);
-        return walk_ + 0.15 * uniform(-1.0, 1.0);
-    };
+    auto nextValue = [this]() { return nextSample(); };
     while (series_.size() < needed)
         series_.append(nextValue());
     while (series_.size() > needed)
@@ -855,6 +858,8 @@ void DespikeArena::scroll(qreal dt)
         scrollCarry_ -= STEP_PX;
         series_.removeFirst();
         series_.append(nextValue());
+        if (state_ == State::Running)
+            dataEvents();
         for (auto& spike : spikes_)
             spike.x -= STEP_PX;
         for (auto& ammo : ammoSpikes_)
@@ -1024,6 +1029,65 @@ void DespikeArena::age(qreal dt)
         powerUp.age += dt;
         if (powerUp.age > POWER_LIFETIME_S || powerUp.x < 0)
             powerUps_.removeAt(i);
+    }
+}
+
+// the next point of the series: made up, or the next of the player's data
+qreal DespikeArena::nextSample()
+{
+    sampleSpike_ = false;
+    sampleMissing_ = false;
+    const GameData& data = GameData::instance();
+    if (data.active())
+    {
+        const auto& values = data.values();
+        const size_t i = size_t(dataCursor_) % values.size();
+        ++dataCursor_;
+        const float z = values[i];
+        if (!std::isnan(z))
+        {
+            sampleSpike_ = data.spikes()[i] != 0;
+            walk_ = std::clamp(0.45 * z, -2.2, 2.2);
+            return walk_;
+        }
+        // missing: the line carries on where it was, and a drop-out says so
+        sampleMissing_ = true;
+        return walk_;
+    }
+    walk_ = 0.9 * walk_ + 0.35 * uniform(-1.0, 1.0);
+    return walk_ + 0.15 * uniform(-1.0, 1.0);
+}
+
+//> On the player's data, a spike the detector found becomes a demon where it
+//> comes in, and a stretch of missing values a drop-out as long as it is;
+//> the game's own demons and drop-outs keep coming as well.
+void DespikeArena::dataEvents()
+{
+    const qreal width = plotRect().width();
+    const qreal edge = std::max(width - 12.0, 0.0);
+    if (sampleSpike_ && roundTime_ - lastDataSpike_ >= DATA_SPIKE_GAP_S)
+    {
+        lastDataSpike_ = roundTime_;
+        const qreal p = progress();
+        spikes_.append({ Spike::Kind::Plain, edge, uniform(0.3, 0.45), 0.0,
+                         1.8 - 1.0 * p, 0.30 - 0.18 * p, 1 });
+    }
+    if (sampleMissing_ && !inDropout(edge))
+    {
+        // as long as the missing stretch ahead
+        const GameData& data = GameData::instance();
+        int run = 0;
+        while (run < 60 && std::isnan(data.values()[size_t(dataCursor_ + run) % data.values().size()]))
+            ++run;
+        const qreal gapWidth = std::clamp((run + 1) * STEP_PX, 40.0, 160.0);
+        bool room = dropouts_.size() < MAX_GAPS;
+        for (const auto& other : dropouts_)
+        {
+            if (std::abs(other.x - (edge - gapWidth)) < GAP_SPACING)
+                room = false;
+        }
+        if (room)
+            dropouts_.append({ std::max(edge - gapWidth, 0.0), gapWidth, 0.0, 0.0 });
     }
 }
 
@@ -1669,8 +1733,10 @@ void DespikeArena::paintEvent(QPaintEvent *event)
     }
 
     p.setPen(QColor(120, 120, 120));
+    const GameData& data = GameData::instance();
     p.drawText(plot.adjusted(8, 6, -8, -6), Qt::AlignLeft | Qt::AlignTop,
-               QStringLiteral("w′ (m s⁻¹)"));
+               data.active() ? tr("Your data: %1").arg(data.column() + QLatin1Char(' ') + data.unit())
+                             : QStringLiteral("w′ (m s⁻¹)"));
 
     // behind the series, so that its missing stretch shows through
     for (const auto& dropout : dropouts_)

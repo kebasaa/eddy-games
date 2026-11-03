@@ -30,6 +30,7 @@
 
 #include "despikingarenawindow.h"
 #include "gameaudio.h"
+#include "settingsdialog.h"
 
 namespace {
 
@@ -89,6 +90,9 @@ int main(int argc, char *argv[])
         audio.shutdown();
         return problems.isEmpty() ? 0 : 1;
     }
+
+    // the volumes and the data file chosen last time
+    SettingsDialog::applySaved(QStringLiteral("Despiking Arena"));
 
     QFile style(QStringLiteral(":/style.qss"));
     if (style.open(QIODevice::ReadOnly | QIODevice::Text))

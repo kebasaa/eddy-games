@@ -31,6 +31,12 @@ qt_add_executable(DespikingArena WIN32
     src/scorebox.h
     src/scoreboard.cpp
     src/scoreboard.h
+    src/gamedata.cpp
+    src/gamedata.h
+    src/rawdata.cpp
+    src/rawdata.h
+    src/settingsdialog.cpp
+    src/settingsdialog.h
     src/tilt.h
     src/kinectaim.cpp
     src/kinectaim.h
@@ -73,6 +79,12 @@ if(BUILD_TESTING)
     target_include_directories(tst_scoreboard PRIVATE src)
     target_link_libraries(tst_scoreboard PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME tst_scoreboard COMMAND tst_scoreboard)
+
+    qt_add_executable(tst_rawdata tests/tst_rawdata.cpp src/rawdata.cpp)
+    target_include_directories(tst_rawdata PRIVATE src)
+    target_link_libraries(tst_rawdata PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME tst_rawdata COMMAND tst_rawdata)
+    set_tests_properties(tst_rawdata PROPERTIES TIMEOUT 300)
 
     qt_add_executable(tst_tilt tests/tst_tilt.cpp)
     target_include_directories(tst_tilt PRIVATE src)

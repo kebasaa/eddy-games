@@ -25,6 +25,8 @@
 
 #include "eastereggwidgets.h"
 #include "gameaudio.h"
+#include "gamedata.h"
+#include "settingsdialog.h"
 #include "howtobox.h"
 #include "scorebox.h"
 
@@ -52,6 +54,7 @@
 #include <QStackedWidget>
 #include <QTimer>
 #include <QTransform>
+#include <QtMath>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -118,6 +121,10 @@ const qreal ROVER_CHANCE = 1.0 / 3.0;
 // share of the visible height above the wheels, and of the visible width
 const qreal ROVER_DECK_SHARE = 0.41;
 const qreal ROVER_DECK_HALF_SHARE = 0.44;
+// its three wheels, from the middle of the picture as shares of its width
+const qreal ROVER_WHEELS[3] { -0.394, -0.06, 0.385 };
+// it tilts with the ground, but no further than this
+const qreal ROVER_MAX_SLOPE = 0.47;     // 25 degrees
 const qreal PLAYER_HEIGHT = 56.0;
 const qreal CROUCH_HEIGHT = 36.0;
 const qreal DEATH_DEPTH = 70.0;
@@ -3018,7 +3025,7 @@ FluxRunner::FluxRunner(QWidget* parent) :
     keyboardMovement_ = true;
 
     hasRover_ = false;
-    rover_ = Rover { 0.0, 0.0, 1, 0.0, 0.0 };
+    rover_ = Rover { 0.0, 0.0, 0.0, 1, 0.0, 0.0 };
     onRover_ = false;
 
     // any size: the view is scaled to the height, and as wide as that allows
@@ -4084,6 +4091,26 @@ void FluxRunner::buildSamples()
         return !bar.gap && !bar.spike && !bar.tube;
     };
 
+    //> On the player's own data, the wiggles are the column's, read in
+    //> order from a random place: real turbulence on the level's layout,
+    //> at the size the made-up kind has, so every level stays clearable.
+    const GameData& data = GameData::instance();
+    size_t cursor = data.active() ? size_t(data.randomStart(n * SAMPLES_PER_SLOT + 10)) : 0;
+    auto noise = [&]()
+    {
+        if (!data.active())
+            return gauss();
+        const auto& values = data.values();
+        for (int tries = 0; tries < 50; ++tries)
+        {
+            const float z = values[cursor % values.size()];
+            ++cursor;
+            if (!std::isnan(z))
+                return qreal(z);
+        }
+        return 0.0;
+    };
+
     qreal turbulence = 0.0;
     int burst = 0;
     for (int c = 0; c < n; ++c)
@@ -4108,7 +4135,7 @@ void FluxRunner::buildSamples()
             const int count = (end - c) * SAMPLES_PER_SLOT;
             for (int i = 0; i < count; ++i)
             {
-                turbulence = std::clamp(0.55 * turbulence + TURBULENCE_DAY * gauss(),
+                turbulence = std::clamp(0.55 * turbulence + TURBULENCE_DAY * noise(),
                                         -TURBULENCE_MAX, TURBULENCE_MAX);
                 qreal ground = before + (after - before) * (i + 0.5) / count + turbulence;
                 if (!samples_.isEmpty() && !samples_.last().gap && !samples_.last().tube)
@@ -4153,7 +4180,7 @@ void FluxRunner::buildSamples()
                 const qreal sigma = burst > 0 ? TURBULENCE_BURST
                                               : (night ? TURBULENCE_NIGHT : TURBULENCE_DAY);
                 burst = std::max(burst - 1, 0);
-                turbulence = std::clamp(0.55 * turbulence + sigma * gauss(),
+                turbulence = std::clamp(0.55 * turbulence + sigma * noise(),
                                         -TURBULENCE_MAX, TURBULENCE_MAX);
                 sample.top += turbulence;
                 // never a step between two points that cannot be walked
@@ -5013,7 +5040,9 @@ void FluxRunner::updatePlayer(qreal dt)
     if (hasRover_ && b.vel.y() >= 0.0)
     {
         const qreal width = ROVER_HEIGHT * RoverSprite::instance().aspect();
-        const qreal deck = rover_.ground - ROVER_DECK_SHARE * ROVER_HEIGHT;
+        // the deck tilts with the rover
+        const qreal deck = rover_.ground + rover_.slope * (b.feet.x() - rover_.x)
+                           - ROVER_DECK_SHARE * ROVER_HEIGHT;
         const qreal half = ROVER_DECK_HALF_SHARE * width;
         if (std::abs(b.feet.x() - rover_.x) <= half && feetBefore <= deck + 1.0
             && b.feet.y() >= deck)
@@ -6557,8 +6586,10 @@ void FluxRunner::paintAxes(QPainter &p) const
         p.drawText(QRectF(4, y - 15, 40, 14), Qt::AlignLeft | Qt::AlignVCenter, QString::number(co2));
     }
     p.setPen(QColor(255, 255, 255, 160));
-    p.drawText(QRectF(8, 6, 220, 16), Qt::AlignLeft | Qt::AlignVCenter,
-               QStringLiteral("CO₂ (µmol mol⁻¹), 10 Hz"));
+    const GameData& data = GameData::instance();
+    p.drawText(QRectF(8, 6, 420, 16), Qt::AlignLeft | Qt::AlignVCenter,
+               data.active() ? tr("Your data: %1").arg(data.column() + QLatin1Char(' ') + data.unit())
+                             : QStringLiteral("CO₂ (µmol mol⁻¹), 10 Hz"));
 }
 
 void FluxRunner::paintAtmosphereBack(QPainter &p) const
@@ -7514,8 +7545,10 @@ void FluxRunner::placeRover()
     rover_.maxX = (bestStart + bestLength) * BAR_W - margin;
     rover_.x = uniform(rover_.minX, rover_.maxX);
     rover_.dir = chance(0.5) ? 1 : -1;
-    rover_.ground = groundTop(rover_.x);
+    rover_.slope = 0.0;
     hasRover_ = true;
+    // on its wheels from the start, the title card included
+    updateRover(0.0);
 }
 
 void FluxRunner::updateRover(qreal dt)
@@ -7533,10 +7566,35 @@ void FluxRunner::updateRover(qreal dt)
         rover_.x = rover_.minX;
         rover_.dir = 1;
     }
-    // the wheels on the highest ground under them
-    const qreal half = 0.4 * ROVER_HEIGHT * RoverSprite::instance().aspect();
-    rover_.ground = std::min({ groundTop(rover_.x - half), groundTop(rover_.x),
-                               groundTop(rover_.x + half) });
+    //> It rests on its wheels: on all three where the ground allows, or else
+    //> on the two the third does not stick up past, tilting to suit. y grows
+    //> downwards, so a wheel is clear of the ground where the line is above it.
+    const qreal width = ROVER_HEIGHT * RoverSprite::instance().aspect();
+    const qreal half = 0.4 * width;
+    std::array<QPointF, 3> wheel;
+    for (int i = 0; i < 3; ++i)
+    {
+        const qreal x = rover_.x + ROVER_WHEELS[i] * width;
+        wheel[i] = QPointF(x, groundTop(x));
+    }
+    auto clearOf = [&](int a, int b, int other)
+    {
+        const qreal slope = (wheel[b].y() - wheel[a].y()) / (wheel[b].x() - wheel[a].x());
+        return wheel[a].y() + slope * (wheel[other].x() - wheel[a].x()) <= wheel[other].y() + 0.5;
+    };
+    int a = 0, b = 2;
+    if (!clearOf(0, 2, 1))
+    {
+        a = clearOf(0, 1, 2) ? 0 : 1;
+        b = a == 0 ? 1 : 2;
+    }
+    const qreal slope = std::clamp((wheel[b].y() - wheel[a].y()) / (wheel[b].x() - wheel[a].x()),
+                                   -ROVER_MAX_SLOPE, ROVER_MAX_SLOPE);
+    rover_.slope = slope;
+    rover_.ground = wheel[a].y() + slope * (rover_.x - wheel[a].x());
+    // capped, it may not reach every wheel: then no wheel goes into the ground
+    for (const QPointF& w : wheel)
+        rover_.ground = std::min(rover_.ground, w.y() - slope * (w.x() - rover_.x));
 
     // its hum while it is in view
     const qreal view = viewWidth();
@@ -7551,10 +7609,13 @@ void FluxRunner::paintRover(QPainter &p) const
     auto& sprite = RoverSprite::instance();
     const QPixmap& pixmap = sprite.pixmap(devicePixelRatioF());
     const qreal width = ROVER_HEIGHT * sprite.aspect();
-    // a little bounce, as the wheels go over the trace
-    const qreal bob = 0.8 * std::sin(clockTime_ * 11.0);
-    p.drawPixmap(QPointF(std::round(rover_.x - width / 2), std::round(rover_.ground - ROVER_HEIGHT + bob)),
-                 pixmap);
+    // standing on its wheel line, turned to its slope
+    p.save();
+    p.translate(rover_.x, rover_.ground);
+    p.rotate(qRadiansToDegrees(std::atan(rover_.slope)));
+    p.setRenderHint(QPainter::SmoothPixmapTransform, rover_.slope != 0.0);
+    p.drawPixmap(QPointF(-width / 2, -ROVER_HEIGHT), pixmap);
+    p.restore();
 }
 
 QPixmap FluxRunner::figurePortrait(int figure, qreal dpr)
@@ -8055,6 +8116,12 @@ void FluxRunner::paintOverlay(QPainter &p) const
                 p.drawText(QRectF(20, PLAY_HEIGHT * 0.08 + 150, viewWidth() - 40, 22), Qt::AlignCenter,
                            tr("This week: %1").arg(modifierNames_.join(QStringLiteral(", "))));
             }
+            if (GameData::instance().active())
+            {
+                p.setPen(QColor(140, 200, 230));
+                p.drawText(QRectF(20, PLAY_HEIGHT * 0.08 + 204, viewWidth() - 40, 22), Qt::AlignCenter,
+                           tr("Your data: %1").arg(GameData::instance().label()));
+            }
             if (!cardNote_.isEmpty())
             {
                 p.setPen(cardHeld_ ? AMBER : QColor(140, 220, 120));
@@ -8137,6 +8204,7 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     runners_(new QButtonGroup(this)),
     continue_(makeButton()),
     scores_(new ScoreBox),
+    dataLine_(makeText()),
     figure_(0)
 {
     connect(startButton_, &QPushButton::clicked, this, &FluxRunnerPanel::launch);
@@ -8197,6 +8265,11 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     runnerRow->addStretch(1);
 
     connect(continue_, &QPushButton::clicked, this, &FluxRunnerPanel::resume);
+    auto settings = makeButton(tr("Settings"));
+    connect(settings, &QPushButton::clicked, this, &FluxRunnerPanel::openSettings);
+    dataLine_->setObjectName(QStringLiteral("howToFooter"));
+    connect(&GameData::instance(), &GameData::changed, this, &FluxRunnerPanel::showDataLine);
+    showDataLine();
 
     //> The controls are chosen here, before a run: the keyboard, or the
     //> Kinect when its runtime is installed. Nothing is saved; every start
@@ -8242,6 +8315,7 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     columnLayout->setSpacing(16);
     columnLayout->addWidget(makeTitle(QStringLiteral("Super Flux Run")));
     columnLayout->addWidget(intro_);
+    columnLayout->addWidget(dataLine_);
     columnLayout->addLayout(playerRow);
     columnLayout->addLayout(runnerRow);
     columnLayout->addLayout(modeRow);
@@ -8250,7 +8324,7 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     boxes->addWidget(controls_, 3);
     boxes->addWidget(scores_, 2, Qt::AlignTop);
     columnLayout->addLayout(boxes);
-    columnLayout->addLayout(centredRow({ startButton_, continue_, quit }));
+    columnLayout->addLayout(centredRow({ startButton_, continue_, settings, quit }));
     columnLayout->addWidget(kinectStatus_);
     columnLayout->addWidget(holdBar_);
     columnLayout->addWidget(bar_);
@@ -8796,4 +8870,19 @@ QString FluxRunnerPanel::rankLine() const
 {
     const int rank = board_.rank(runId_);
     return rank > 0 ? tr("<b>On the board: #%1.</b>").arg(rank) : QString();
+}
+
+void FluxRunnerPanel::openSettings()
+{
+    SettingsDialog dialog(QStringLiteral("Flux Run"), this);
+    dialog.exec();
+}
+
+// which data the levels are made of
+void FluxRunnerPanel::showDataLine()
+{
+    const GameData& data = GameData::instance();
+    dataLine_->setText(data.active() ? tr("Playing on your data: %1").arg(data.label().toHtmlEscaped())
+                                     : tr("Playing on the built-in data \u00b7 your own raw data can "
+                                          "be loaded in Settings"));
 }

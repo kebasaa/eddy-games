@@ -44,6 +44,8 @@
 #include "despikearena.h"
 #include "eastereggwidgets.h"
 #include "gameaudio.h"
+#include "gamedata.h"
+#include "settingsdialog.h"
 #include "scorebox.h"
 #include "howtobox.h"
 
@@ -771,7 +773,8 @@ DespikingArenaWindow::DespikingArenaWindow(QWidget *parent) :
     kinectMode_(false),
     board_(QDir(ScoreBoard::dataDir(QStringLiteral("Despiking Arena"))).filePath(QStringLiteral("scores.json"))),
     player_(new QComboBox),
-    scores_(new ScoreBox)
+    scores_(new ScoreBox),
+    dataLine_(makeText())
 {
     setWindowTitle(QStringLiteral("Despiking Arena"));
     setWindowIcon(appIcon());
@@ -800,6 +803,12 @@ DespikingArenaWindow::DespikingArenaWindow(QWidget *parent) :
     auto playerLabel = makeText(tr("Player:"));
     playerLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
     auto playerRow = centredRow({ playerLabel, player_ });
+
+    auto settings = makeButton(tr("Settings"));
+    connect(settings, &QPushButton::clicked, this, &DespikingArenaWindow::openSettings);
+    dataLine_->setObjectName(QStringLiteral("howToFooter"));
+    connect(&GameData::instance(), &GameData::changed, this, &DespikingArenaWindow::showDataLine);
+    showDataLine();
 
     auto playAgain = makeButton(tr("Play again"));
     connect(playAgain, &QPushButton::clicked, this, &DespikingArenaWindow::startGame);
@@ -849,6 +858,7 @@ DespikingArenaWindow::DespikingArenaWindow(QWidget *parent) :
     columnLayout->setSpacing(16);
     columnLayout->addWidget(makeTitle(QStringLiteral("Despiking Arena")));
     columnLayout->addWidget(makeText(tr("Despike or die.")));
+    columnLayout->addWidget(dataLine_);
     columnLayout->addLayout(playerRow);
     columnLayout->addLayout(controlsRow);
     auto boxes = new QHBoxLayout;
@@ -856,7 +866,7 @@ DespikingArenaWindow::DespikingArenaWindow(QWidget *parent) :
     boxes->addWidget(controlsText_, 3);
     boxes->addWidget(scores_, 2, Qt::AlignTop);
     columnLayout->addLayout(boxes);
-    columnLayout->addLayout(centredRow({ launchButton_, quit }));
+    columnLayout->addLayout(centredRow({ launchButton_, settings, quit }));
     columnLayout->addWidget(kinectStatus_);
     columnLayout->addWidget(holdBar_);
     columnLayout->addWidget(bar_);
@@ -1219,4 +1229,19 @@ void DespikingArenaWindow::choosePlayer(const QString &name)
 {
     launchButton_->setEnabled(!ScoreBoard::normalise(name).isEmpty());
     updateKinectStatus();
+}
+
+void DespikingArenaWindow::openSettings()
+{
+    SettingsDialog dialog(QStringLiteral("Despiking Arena"), this);
+    dialog.exec();
+}
+
+// which data the arena plays on
+void DespikingArenaWindow::showDataLine()
+{
+    const GameData& data = GameData::instance();
+    dataLine_->setText(data.active() ? tr("Despiking your data: %1").arg(data.label().toHtmlEscaped())
+                                     : tr("Playing on the built-in data \u00b7 your own raw data can "
+                                          "be loaded in Settings"));
 }
