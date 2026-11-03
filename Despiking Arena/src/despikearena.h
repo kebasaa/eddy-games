@@ -154,6 +154,7 @@ private:
 
     void tick();
     void scroll(qreal dt);
+    static qreal demonLifetime(qreal p);
     void spawn(qreal dt);
     void age(qreal dt);
     void endRound(bool died);

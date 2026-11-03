@@ -79,11 +79,18 @@ const qreal ROUND_S = 40.0;
 const qreal POP_S = 0.7;
 const qreal FLASH_S = 0.25;
 
-// demons: they rise faster and escape sooner as the round goes on
+// demons: they come more often, rise faster and escape sooner as the
+// round goes on, from the first value to the second
 const qreal HIT_RADIUS = 18.0;
 const qreal HEAD_RADIUS = 9.0;
-const int ESCAPE_DAMAGE = 8;
-const int RIME_ESCAPE_DAMAGE = 14;  // an iced demon hurts more on the way out
+const qreal DEMON_LIFE_START = 2.1;     // seconds before one escapes
+const qreal DEMON_LIFE_END = 1.1;
+const qreal DEMON_GAP_START = 1.0;      // seconds between two, on average
+const qreal DEMON_GAP_END = 0.4;
+const qreal RIMED_START = 0.10;         // the share of them iced
+const qreal RIMED_END = 0.30;
+const int ESCAPE_DAMAGE = 7;
+const int RIME_ESCAPE_DAMAGE = 12;  // an iced demon hurts more on the way out
 const int RIME_POINTS = 2;
 
 // ammo: a small magazine, refilled by grabbing downward spikes
@@ -881,6 +888,12 @@ void DespikeArena::scroll(qreal dt)
     }
 }
 
+// how long a demon has before it escapes, at that point of the round
+qreal DespikeArena::demonLifetime(qreal p)
+{
+    return DEMON_LIFE_START + (DEMON_LIFE_END - DEMON_LIFE_START) * p;
+}
+
 void DespikeArena::spawn(qreal dt)
 {
     const qreal width = plotRect().width();
@@ -891,16 +904,16 @@ void DespikeArena::spawn(qreal dt)
     {
         // more of them come iced as the round goes on, and they last a
         // little longer so that two shots are possible
-        const bool rimed = uniform(0.0, 1.0) < 0.10 + 0.25 * p;
-        const qreal lifetime = (1.8 - 1.0 * p) * (rimed ? 1.25 : 1.0);
+        const bool rimed = uniform(0.0, 1.0) < RIMED_START + (RIMED_END - RIMED_START) * p;
+        const qreal lifetime = demonLifetime(p) * (rimed ? 1.25 : 1.0);
         spikes_.append({ rimed ? Spike::Kind::Rimed : Spike::Kind::Plain,
                          uniform(0.3, 0.95) * width,
                          uniform(0.25, 0.45),
                          0.0,
-                         lifetime,          // 1.8 s at the start, 0.8 s at the end
+                         lifetime,
                          0.30 - 0.18 * p,
                          rimed ? 2 : 1 });
-        nextSpawn_ = (1.0 - 0.70 * p) * uniform(0.7, 1.3);
+        nextSpawn_ = (DEMON_GAP_START + (DEMON_GAP_END - DEMON_GAP_START) * p) * uniform(0.7, 1.3);
     }
 
     nextStar_ -= dt;
@@ -1084,7 +1097,7 @@ void DespikeArena::dataEvents()
         lastDataSpike_ = roundTime_;
         const qreal p = progress();
         spikes_.append({ Spike::Kind::Plain, edge, uniform(0.3, 0.45), 0.0,
-                         1.8 - 1.0 * p, 0.30 - 0.18 * p, 1 });
+                         demonLifetime(p), 0.30 - 0.18 * p, 1 });
     }
     if (sampleMissing_ && !inDropout(edge))
     {
