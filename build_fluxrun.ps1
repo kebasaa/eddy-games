@@ -462,11 +462,29 @@ try {
 
     Write-Step "Assembling portable $GameName folder"
 
-    # a fresh folder each time, so nothing from an older kit lingers
+    # a fresh folder each time, so nothing from an older kit lingers; but
+    # never under a game still running from it, and the players' scores and
+    # settings, which live in it, are kept
+    $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+        $_.Path -and $_.Path.StartsWith($PortableDir, [System.StringComparison]::OrdinalIgnoreCase)
+    })
+    if ($running.Count -gt 0) {
+        throw "$ExeName is running from $PortableDir. Close it and build again."
+    }
+    $kept = @{}
+    foreach ($name in @('scores.json', 'settings.ini')) {
+        $file = Join-Path $PortableDir $name
+        if (Test-Path -LiteralPath $file) {
+            $kept[$name] = [System.IO.File]::ReadAllBytes($file)
+        }
+    }
     if (Test-Path -LiteralPath $PortableDir) {
         Remove-Item -LiteralPath $PortableDir -Recurse -Force
     }
     New-Item -ItemType Directory -Force -Path $PortableDir | Out-Null
+    foreach ($name in $kept.Keys) {
+        [System.IO.File]::WriteAllBytes((Join-Path $PortableDir $name), $kept[$name])
+    }
 
     $portableExe = Join-Path $PortableDir $ExeName
     Copy-Item -LiteralPath $GameExe -Destination $portableExe -Force
