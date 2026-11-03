@@ -25,6 +25,7 @@
 
 #include "eastereggwidgets.h"
 #include "gameaudio.h"
+#include "tilt.h"
 
 #include <QFontDatabase>
 #include <QMouseEvent>
@@ -42,6 +43,22 @@ void sound(const char* name, float pitch = 1.0f)
 {
     GameAudio::instance().play(QString::fromLatin1(name), pitch);
 }
+
+// the tilted sonic: the first knock after a while, then now and then; the
+// plot turns by a few degrees and the series drifts off zero, and demons
+// rise faster until the rotor - the spinning axes - is shot
+const qreal FIRST_TILT_S = 8.0;
+const qreal TILT_EVERY_MIN_S = 12.0;
+const qreal TILT_EVERY_MAX_S = 18.0;
+const qreal TILT_MIN_DEG = 5.0;
+const qreal TILT_MAX_DEG = 10.0;
+const qreal TILT_OFFSET = 0.8;          // in units of the series
+const qreal TILT_SETTLE_RATE = 3.0;     // per second, towards the target
+const qreal TILTED_RISE = 1.25;         // demons this much faster while tilted
+const qreal ROTOR_SPEED = 45.0;         // px/s, drifting left across the top
+const qreal ROTOR_RADIUS = 24.0;
+const qreal ROTOR_AGAIN_S = 3.0;
+const int ROTATE_POINTS = 5;
 
 // kills this close together make a streak, and the chime climbs with it
 const qreal STREAK_S = 1.2;
@@ -674,6 +691,12 @@ void DespikeArena::start()
     blasts_.clear();
     pops_.clear();
 
+    tilt_ = tiltTarget_ = offset_ = offsetTarget_ = 0.0;
+    tilted_ = false;
+    hasRotor_ = false;
+    nextTilt_ = FIRST_TILT_S;
+    rotations_ = 0;
+
     state_ = State::Countdown;
     streak_ = 0;
     lastKill_ = -1e9;
@@ -777,6 +800,7 @@ void DespikeArena::tick()
     roundTime_ += dt;
     flash_ = std::max(flash_ - dt, 0.0);
     bfgNag_ += dt;
+    updateTilt(dt);
 
     spawn(worldDt);
     age(worldDt);
@@ -950,7 +974,7 @@ void DespikeArena::age(qreal dt)
     for (int i = spikes_.size() - 1; i >= 0; --i)
     {
         auto& spike = spikes_[i];
-        spike.age += dt;
+        spike.age += dt * (tilted_ ? TILTED_RISE : 1.0);
         if (spike.age > spike.lifetime || spike.x < HEAD_RADIUS)
         {
             const bool rimed = spike.kind == Spike::Kind::Rimed;
@@ -1003,6 +1027,116 @@ void DespikeArena::age(qreal dt)
     }
 }
 
+void DespikeArena::updateTilt(qreal dt)
+{
+    // the plot and the offset settle towards where they are going
+    const qreal k = 1.0 - std::exp(-TILT_SETTLE_RATE * dt);
+    tilt_ += (tiltTarget_ - tilt_) * k;
+    offset_ += (offsetTarget_ - offset_) * k;
+
+    if (!tilted_)
+    {
+        nextTilt_ -= dt;
+        if (nextTilt_ <= 0.0)
+            tiltSonic();
+        return;
+    }
+
+    // the rotor drifts across the top; missed, it comes round again
+    if (hasRotor_)
+    {
+        rotorAge_ += dt;
+        rotorX_ -= ROTOR_SPEED * dt;
+        if (rotorX_ < -ROTOR_RADIUS * 2)
+        {
+            hasRotor_ = false;
+            nextRotor_ = ROTOR_AGAIN_S;
+        }
+    }
+    else
+    {
+        nextRotor_ -= dt;
+        if (nextRotor_ <= 0.0)
+        {
+            hasRotor_ = true;
+            rotorAge_ = 0.0;
+            rotorX_ = plotRect().width() + ROTOR_RADIUS * 2;
+            rotorLabel_ = (rotorLabel_ + 1) % 3;
+        }
+    }
+}
+
+// a knock to the sonic: out of level, and off zero
+void DespikeArena::tiltSonic()
+{
+    tilted_ = true;
+    tiltTarget_ = uniform(TILT_MIN_DEG, TILT_MAX_DEG) * (uniform(0.0, 1.0) < 0.5 ? 1 : -1);
+    offsetTarget_ = TILT_OFFSET * (uniform(0.0, 1.0) < 0.5 ? 1 : -1);
+    hasRotor_ = true;
+    rotorAge_ = 0.0;
+    rotorX_ = plotRect().width() + ROTOR_RADIUS * 2;
+    sound("tilt");
+    addPop(QPointF(plotRect().center().x(), plotRect().top() + 0.35 * plotRect().height()),
+           tr("SONIC KNOCKED OUT OF LEVEL!"), DANGER);
+}
+
+// the wind rotated: level again, the mean back to zero
+void DespikeArena::applyRotation(const QPointF &where)
+{
+    static const char* const names[] { "Double rotation", "Planar fit", "Sector-wise planar fit" };
+    tilted_ = false;
+    hasRotor_ = false;
+    tiltTarget_ = 0.0;
+    offsetTarget_ = 0.0;
+    nextTilt_ = uniform(TILT_EVERY_MIN_S, TILT_EVERY_MAX_S);
+    ++rotations_;
+    rewardKill(ROTATE_POINTS, BFG_PER_SPIKE);
+    sound("rotate");
+    addPop(where, tr("%1: w\u0304 = 0").arg(QString::fromLatin1(names[rotorLabel_ % 3])), AMMO_GREEN);
+}
+
+QPointF DespikeArena::rotorPos() const
+{
+    const QRectF plot = plotRect();
+    return QPointF(rotorX_, plot.top() + 0.14 * plot.height() + 5.0 * std::sin(rotorAge_ * 2.0));
+}
+
+// the rotor: a set of x, y, z axes spinning about the vertical, and its name
+void DespikeArena::paintRotor(QPainter &p) const
+{
+    static const char* const names[] { "Double rotation", "Planar fit", "Sector-wise planar fit" };
+    const QPointF c = rotorPos();
+    const qreal a = rotorAge_ * 2.5;
+    const qreal r = ROTOR_RADIUS - 4.0;
+
+    p.save();
+    p.setPen(QPen(QColor(255, 255, 255, 60), 1.0));
+    p.setBrush(QColor(255, 255, 255, 25));
+    p.drawEllipse(c, ROTOR_RADIUS, ROTOR_RADIUS);
+
+    auto arrow = [&p, c](const QPointF& tip, const QColor& colour)
+    {
+        p.setPen(QPen(colour, 2.2, Qt::SolidLine, Qt::RoundCap));
+        p.drawLine(c, c + tip);
+        const qreal length = std::hypot(tip.x(), tip.y());
+        if (length < 3.0)
+            return;
+        const QPointF dir = tip / length;
+        const QPointF side(-dir.y(), dir.x());
+        p.setBrush(colour);
+        p.setPen(Qt::NoPen);
+        p.drawPolygon(QPolygonF { c + tip, c + tip - 5.0 * dir + 3.0 * side, c + tip - 5.0 * dir - 3.0 * side });
+    };
+    // x and y swing round, z stays up: seen from a little above
+    arrow(QPointF(r * std::cos(a), 0.35 * r * std::sin(a)), QColor(235, 80, 70));
+    arrow(QPointF(-r * std::sin(a), 0.35 * r * std::cos(a)), QColor(90, 210, 110));
+    arrow(QPointF(0.0, -r), QColor(90, 150, 255));
+    p.setPen(QColor(230, 230, 230));
+    p.drawText(QRectF(c.x() - 90, c.y() + ROTOR_RADIUS + 2, 180, 16), Qt::AlignCenter,
+               QStringLiteral("\u27f2 ") + QString::fromLatin1(names[rotorLabel_ % 3]));
+    p.restore();
+}
+
 void DespikeArena::hurt(int amount)
 {
     // under the shield an escape still counts, it just costs nothing
@@ -1024,7 +1158,7 @@ void DespikeArena::endRound(bool died)
     sound(died ? "round_died" : "round_won");
     const int score = points_ - VALID_DATA_PENALTY * validRemoved_;
     emit gameOver(score, despiked_, escaped_, validRemoved_, shots_,
-                  gapsSealed_, gapsLost_, died);
+                  gapsSealed_, gapsLost_, rotations_, died);
 }
 
 void DespikeArena::addPop(const QPointF &pos, const QString &text, const QColor &color)
@@ -1171,6 +1305,8 @@ int DespikeArena::detonate(const QPointF &centre, qreal radius, const QColor &co
                 shootStar(i);
         }
     }
+    if (hasRotor_ && distance(rotorPos(), centre) <= radius)
+        applyRotation(rotorPos());
     blasts_.append({ centre, 0.0, radius, color });
     return kills;
 }
@@ -1290,13 +1426,15 @@ void DespikeArena::mousePressEvent(QMouseEvent *event)
 
 void DespikeArena::bfgAt(const QPointF &at)
 {
-    fireBfg(at);
+    fireBfg(untilt(plotRect(), tilt_, at));
     update();
 }
 
 // one shot, from the mouse or the Kinect, in logical coordinates
-void DespikeArena::shootAt(const QPointF &click)
+void DespikeArena::shootAt(const QPointF &screen)
 {
+    // where the click lands on the plot, which may be tilted
+    const QPointF click = untilt(plotRect(), tilt_, screen);
     const bool berserk = hasBuff(PowerUp::Kind::Berserk);
     const qreal reach = berserk ? BERSERK_REACH : 1.0;
 
@@ -1345,6 +1483,15 @@ void DespikeArena::shootAt(const QPointF &click)
     if (!berserk)
         --ammo_;
     sound("shot");
+
+    // the rotor first: it is what the player is after while the plot tilts;
+    // fixing the coordinate system is work, not a shot at a demon
+    if (hasRotor_ && distance(rotorPos(), click) <= ROTOR_RADIUS * reach)
+    {
+        applyRotation(rotorPos());
+        update();
+        return;
+    }
 
     // a demon first, so it wins a tie as it always has; then a gap, so a
     // star drifting across missing data is shielded rather than a trap
@@ -1442,7 +1589,7 @@ qreal DespikeArena::seriesY(qreal x) const
         return plot.center().y();
     const auto index = std::clamp(static_cast<int>(x / STEP_PX), 0,
                                   static_cast<int>(series_.size()) - 1);
-    return plot.center().y() + 0.18 * plot.height() * series_.at(index);
+    return plot.center().y() + 0.18 * plot.height() * (series_.at(index) + offset_);
 }
 
 QPointF DespikeArena::headPos(const Spike &spike) const
@@ -1500,6 +1647,13 @@ void DespikeArena::paintEvent(QPaintEvent *event)
     const auto plot = plotRect();
     p.fillRect(plot, QColor(16, 16, 16));
 
+    //> The plot turns with the sonic: everything on it is drawn through the
+    //> tilt, clipped to the plot; the HUD, the countdown and the Kinect's
+    //> cross stay upright.
+    p.save();
+    p.setClipRect(plot);
+    p.setTransform(tiltTransform(plot, tilt_), true);
+
     p.setPen(QPen(QColor(34, 34, 34), 1));
     for (qreal x = 0; x < plot.width(); x += 40)
         p.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
@@ -1532,6 +1686,8 @@ void DespikeArena::paintEvent(QPaintEvent *event)
         paintSpike(p, spike);
     for (const auto& blast : blasts_)
         paintBlast(p, blast);
+    if (hasRotor_)
+        paintRotor(p);
 
     auto popFont = font();
     popFont.setBold(true);
@@ -1553,10 +1709,24 @@ void DespikeArena::paintEvent(QPaintEvent *event)
         p.drawRect(plot.adjusted(1, 1, -1, -1));
     }
 
+    p.restore();
+
     if (state_ != State::Idle)
     {
         paintBuffChips(p);
         paintBfgGauge(p);
+    }
+
+    // while the plot is tilted, what to do about it
+    if (tilted_ && state_ == State::Running)
+    {
+        auto warning = font();
+        warning.setBold(true);
+        p.setFont(warning);
+        p.setPen(DANGER);
+        p.drawText(QRectF(plot.left(), plot.top() + 6, plot.width(), 18), Qt::AlignCenter,
+                   mouseEnabled_ ? tr("SONIC TILTED: shoot \u27f2 to rotate the wind")
+                                 : tr("SONIC TILTED: flick at \u27f2 to rotate the wind"));
     }
 
     if (state_ == State::Countdown)
@@ -1585,6 +1755,7 @@ void DespikeArena::paintEvent(QPaintEvent *event)
                                     : tr("-9999 Drop-outs: shoot them until they are filled in") },
             { QUAD_VIOLET, mouseEnabled_ ? tr("Supplies drift below the series: grab them")
                                          : tr("Supplies drift below the series: flick at them") },
+            { QColor(90, 150, 255), tr("\u27f2 Plot tilted? Shoot the spinning axes to rotate the wind") },
             { AMMO_GREEN, mouseEnabled_ ? tr("BFG 42 charges as you despike: right-click to fire")
                                         : tr("BFG 42 charges as you despike: both hands up to fire") }
         };

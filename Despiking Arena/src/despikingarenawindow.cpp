@@ -925,7 +925,8 @@ void DespikingArenaWindow::startGame()
 }
 
 void DespikingArenaWindow::showGameResult(int score, int despiked, int escaped, int validRemoved,
-                                          int shots, int gapsSealed, int gapsLost, bool died)
+                                          int shots, int gapsSealed, int gapsLost, int rotations,
+                                          bool died)
 {
     const int accuracy = std::min(qRound(100.0 * despiked / std::max(shots, 1)), 100);
 
@@ -935,10 +936,12 @@ void DespikingArenaWindow::showGameResult(int score, int despiked, int escaped, 
     stats_->setText(QStringLiteral("%1<br>%2")
                         .arg(rank.sentence.toHtmlEscaped(),
                              tr("Score %1: despiked %2, escaped %3, gaps filled %4, gaps lost %5, "
-                                "valid data removed %6 (−%7 each), accuracy %8%.")
+                                "valid data removed %6 (−%7 each), accuracy %8%, rotations "
+                                "applied %9.")
                                  .arg(score).arg(despiked).arg(escaped)
                                  .arg(gapsSealed).arg(gapsLost).arg(validRemoved)
-                                 .arg(DespikeArena::VALID_DATA_PENALTY).arg(accuracy)));
+                                 .arg(DespikeArena::VALID_DATA_PENALTY).arg(accuracy)
+                                 .arg(rotations)));
     tag_->setText(QStringLiteral("<i>%1</i>").arg(
         pickFresh(doomSentences()).toHtmlEscaped()));
 
@@ -1016,6 +1019,8 @@ void DespikingArenaWindow::showHowTo(bool kinect)
             { tr("Fill a -9999 gap"), tr("Click it until it is filled in, before it gets away.") },
             { tr("Grab supplies"), tr("Click them as they drift past below the line.") },
             { tr("Fire the BFG 42"), tr("Right-click once its gauge is full.") },
+            { tr("Level the sonic"), tr("When the plot tilts, shoot the spinning ⟲ axes to "
+                                        "rotate the wind.") },
             spare
         }, tr("Esc gives up a round · M mutes the sound · F11 window or full screen · Ctrl+Q quits"));
         return;
@@ -1030,6 +1035,8 @@ void DespikingArenaWindow::showHowTo(bool kinect)
           tr("Aim at the green ▼ spikes, the -9999 gaps and the supplies, and flick, just like "
              "shooting.") },
         { tr("Fire the BFG 42"), tr("Raise both hands above your head once its gauge is full.") },
+        { tr("Level the sonic"), tr("When the plot tilts, flick at the spinning ⟲ axes to "
+                                    "rotate the wind.") },
         spare
     }, tr("Esc gives up a round · M mutes the sound · F11 window or full screen · Ctrl+Q quits"));
 }

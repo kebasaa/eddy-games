@@ -64,7 +64,7 @@ public:
 
 signals:
     void gameOver(int score, int despiked, int escaped, int validRemoved,
-                  int shots, int gapsSealed, int gapsLost, bool died);
+                  int shots, int gapsSealed, int gapsLost, int rotations, bool died);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -164,7 +164,12 @@ private:
     void rewardKill(int points, qreal charge);
     int detonate(const QPointF& centre, qreal radius, const QColor& color,
                  bool hitsStars, bool charge);
-    void shootAt(const QPointF& click);
+    void shootAt(const QPointF& screen);
+    void updateTilt(qreal dt);
+    void tiltSonic();
+    void applyRotation(const QPointF& where);
+    QPointF rotorPos() const;
+    void paintRotor(QPainter& p) const;
     void bfgAt(const QPointF& at);
     QPointF aimPoint() const;
     void fireRocket(const QPointF& click);
@@ -239,6 +244,20 @@ private:
     int gapsLost_;
 
     bool mouseEnabled_ = true;
+    // the tilted sonic: the plot turned out of level, the series offset,
+    // until the spinning axes (the rotor) are shot and the wind is rotated
+    qreal tilt_ = 0.0;          // degrees, now
+    qreal tiltTarget_ = 0.0;
+    qreal offset_ = 0.0;        // the series' mean, in its own units, now
+    qreal offsetTarget_ = 0.0;
+    qreal nextTilt_ = 0.0;      // seconds to the next knock
+    bool tilted_ = false;
+    bool hasRotor_ = false;
+    qreal rotorX_ = 0.0;
+    qreal rotorAge_ = 0.0;
+    qreal nextRotor_ = 0.0;     // seconds until a missed rotor comes round again
+    int rotorLabel_ = 0;
+    int rotations_ = 0;
     int streak_ = 0;            // quick kills in a row, for the chime's pitch
     qreal lastKill_ = -1e9;     // round time of the last single kill
     std::optional<QPointF> kinectAim_;

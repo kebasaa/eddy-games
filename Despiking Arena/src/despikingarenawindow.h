@@ -57,7 +57,7 @@ private:
     void launch();
     void startGame();
     void showGameResult(int score, int despiked, int escaped, int validRemoved,
-                        int shots, int gapsSealed, int gapsLost, bool died);
+                        int shots, int gapsSealed, int gapsLost, int rotations, bool died);
     void reset();
     bool atIntro() const;
     void toggleFullScreen();
