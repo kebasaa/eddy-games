@@ -117,7 +117,7 @@ public:
     explicit FluxRunner(QWidget* parent = nullptr);
 
     /// how many runners there are to choose from
-    static const int FIGURE_COUNT = 3;
+    static const int FIGURE_COUNT = 5;
     /// a runner's picture, standing, for choosing between them
     static QPixmap figurePortrait(int figure, qreal dpr);
 

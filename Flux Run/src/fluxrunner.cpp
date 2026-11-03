@@ -491,8 +491,10 @@ public:
         static SpriteSheet first(QStringLiteral(":/icons/figure"));
         static SpriteSheet second(QStringLiteral(":/icons/figure2"));
         static SpriteSheet third(QStringLiteral(":/icons/figure3"));
-        const std::array<SpriteSheet*, 3> all { &first, &second, &third };
-        SpriteSheet& wanted = *all[std::clamp(figure, 0, 2)];
+        static SpriteSheet fourth(QStringLiteral(":/icons/figure4"));
+        static SpriteSheet fifth(QStringLiteral(":/icons/figure5"));
+        const std::array<SpriteSheet*, FluxRunner::FIGURE_COUNT> all { &first, &second, &third, &fourth, &fifth };
+        SpriteSheet& wanted = *all[std::clamp(figure, 0, FluxRunner::FIGURE_COUNT - 1)];
         if (wanted.valid())
             return wanted;
         for (SpriteSheet* other : all)
@@ -620,8 +622,10 @@ private:
         return out;
     }
 
-    // A cell without the bits of its neighbours that reach over its sides:
-    // small shapes touching the left or right edge, not joined to the figure.
+    // A cell without the bits of its neighbours that reach over its sides
+    // (small shapes touching the left or right edge, not joined to the
+    // figure), without scraps anywhere, and without the faint haze a
+    // background remover can leave behind.
     static QImage withoutStrays(QImage cell)
     {
         const int w = cell.width();
@@ -672,7 +676,9 @@ private:
             for (int x = 0; x < w; ++x)
             {
                 const int id = label[size_t(y) * w + x];
-                if (id >= 0 && touchesSide[id] && sizes[id] < largest / 20)
+                if (id < 0
+                    || (touchesSide[id] && sizes[id] < largest / 20)
+                    || sizes[id] < largest / 200)
                     cell.setPixel(x, y, 0);
             }
         }
