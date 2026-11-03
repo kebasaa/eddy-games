@@ -122,6 +122,8 @@ const qreal ROVER_CHANCE = 1.0 / 3.0;
 // share of the visible height above the wheels, and of the visible width
 const qreal ROVER_DECK_SHARE = 0.41;
 const qreal ROVER_DECK_HALF_SHARE = 0.44;
+const qreal ROVER_KEY_LIFT = 24.0;          // the key rides this far above the deck
+const qreal ROVER_KEY_REACH = 22.0;         // and is taken passing this close over the deck
 // its three wheels, from the middle of the picture as shares of its width
 const qreal ROVER_WHEELS[3] { -0.394, -0.06, 0.385 };
 // it tilts with the ground, but no further than this
@@ -3039,6 +3041,8 @@ FluxRunner::FluxRunner(QWidget* parent) :
     hasRover_ = false;
     rover_ = Rover { 0.0, 0.0, 0.0, 1, 0.0, 0.0 };
     onRover_ = false;
+    roverKeyOn_ = false;
+    roverAnnounced_ = false;
     hasRoverKey_ = false;
     driving_ = false;
     roverAway_ = false;
@@ -5136,6 +5140,23 @@ void FluxRunner::updatePlayer(qreal dt)
                 sound("rover_beep");
         }
     }
+    //> The key on the deck: anywhere over the middle of the rover, on the
+    //> deck or jumping over it however high, the runner has it and is at
+    //> the wheel at once. Walking under the rover does not take it.
+    if (roverKeyOn_ && hasRover_)
+    {
+        const QPointF key = roverKeyAt();
+        if (std::abs(key.x() - b.feet.x()) <= b.halfW + ROVER_KEY_REACH
+            && b.feet.y() <= key.y() + ROVER_KEY_LIFT + 6.0)
+        {
+            roverKeyOn_ = false;
+            hasRoverKey_ = true;
+            score_ += points(POWER_POINTS);
+            sound("item_appears");
+            startDriving();
+            return;
+        }
+    }
     onRover_ = riding;
     if (riding && hasRoverKey_)
         startDriving();
@@ -5430,11 +5451,6 @@ void FluxRunner::updatePickups(qreal dt)
                 coffee_ = COFFEE_S;
                 addPop(where, pickFresh(coffeePops()), AMBER);
                 sound("coffee");
-                break;
-            case Item::RoverKey:
-                hasRoverKey_ = true;
-                addPop(where, tr("ROVER KEY! STAND ON THE ROVER TO DRIVE IT"), AMBER);
-                sound("rover_beep");
                 break;
             case Item::Coin:
                 break;
@@ -7447,20 +7463,6 @@ void FluxRunner::paintThings(QPainter &p) const
                     p.drawLine(QPointF(x, f.y() - 15), QPointF(x + std::sin(clockTime_ * 6 + i) * 1.5, f.y() - 21));
                 }
                 break;
-            case Item::RoverKey:
-            {
-                // a gold key, bobbing
-                const QPointF k(f.x(), f.y() - 10 + 2.0 * std::sin(clockTime_ * 4.0));
-                p.setPen(QPen(QColor(150, 110, 20), 1.2));
-                p.setBrush(QColor(245, 200, 60));
-                p.drawEllipse(k + QPointF(-5, 0), 4.5, 4.5);
-                p.drawRect(QRectF(k.x() - 1, k.y() - 1.5, 10, 3));
-                p.drawRect(QRectF(k.x() + 5, k.y() + 1.5, 2, 3));
-                p.drawRect(QRectF(k.x() + 8, k.y() + 1.5, 2, 4));
-                p.setBrush(QColor(60, 45, 20));
-                p.drawEllipse(k + QPointF(-5, 0), 1.6, 1.6);
-                break;
-            }
             case Item::Coin:
                 break;
         }
@@ -7910,6 +7912,8 @@ void FluxRunner::placeRover()
 {
     hasRover_ = false;
     onRover_ = false;
+    roverKeyOn_ = false;
+    roverAnnounced_ = false;
     hasRoverKey_ = false;
     driving_ = false;
     roverAway_ = false;
@@ -7964,26 +7968,11 @@ void FluxRunner::placeRover()
     rover_.dir = chance(0.5) ? 1 : -1;
     rover_.slope = 0.0;
     hasRover_ = true;
+    //> Its key rides along on the deck: touch it, and the next time on the
+    //> deck is a drive.
+    roverKeyOn_ = true;
     // on its wheels from the start, the title card included
     updateRover(0.0);
-
-    //> The key that lets the runner drive it: in the last ordinary logger
-    //> before its stretch, so it is found on the way there.
-    int keyBlock = -1;
-    for (int i = 0; i < blocks_.size(); ++i)
-    {
-        const Block& block = blocks_.at(i);
-        if (block.item == Item::Coin && (block.column + 1) * BAR_W < rover_.minX - width / 2
-            && (keyBlock < 0 || block.column > blocks_.at(keyBlock).column))
-            keyBlock = i;
-    }
-    if (keyBlock >= 0)
-    {
-        Block& block = blocks_[keyBlock];
-        blockCoins_ -= std::max(block.coinsLeft, 0);
-        block.coinsLeft = 0;
-        block.item = Item::RoverKey;
-    }
 }
 
 //> Where the rover rests at x: on all three wheels where the ground allows,
@@ -8117,10 +8106,84 @@ void FluxRunner::updateRover(qreal dt)
         }
     }
 
-    // its hum while it is in view
+    // its hum while it is in view, and the first time, its key pointed out
     const qreal view = viewWidth();
     const bool inView = rover_.x + half > cameraX_ && rover_.x - half < cameraX_ + view;
     GameAudio::instance().setLoop(QStringLiteral("rover_hum"), inView && state_ == State::Running);
+    if (inView && roverKeyOn_ && !roverAnnounced_ && state_ == State::Running)
+    {
+        roverAnnounced_ = true;
+        announce(tr("THE ETHZ ROVER! GRAB ITS KEY TO DRIVE IT"), AMBER);
+    }
+}
+
+// where the key rides: over the middle of the deck, low enough that the
+// runner standing there has it
+QPointF FluxRunner::roverKeyAt() const
+{
+    return QPointF(rover_.x, rover_.ground - ROVER_DECK_SHARE * ROVER_HEIGHT - ROVER_KEY_LIFT);
+}
+
+// The key on the rover, as plain as can be: a big gold key in a pulsing
+// glow, bobbing, with a sign above it.
+void FluxRunner::paintRoverKey(QPainter &p) const
+{
+    const QPointF c = roverKeyAt() + QPointF(0.0, 2.5 * std::sin(clockTime_ * 3.0));
+    const qreal pulse = 0.5 + 0.5 * std::sin(clockTime_ * 5.0);
+
+    QRadialGradient glow(c, 30.0);
+    glow.setColorAt(0.0, QColor(255, 235, 130, static_cast<int>(170 + 80 * pulse)));
+    glow.setColorAt(0.6, QColor(255, 215, 80, static_cast<int>(90 + 60 * pulse)));
+    glow.setColorAt(1.0, QColor(255, 215, 80, 0));
+    p.setPen(Qt::NoPen);
+    p.setBrush(glow);
+    p.drawEllipse(c, 30.0, 30.0);
+    // a bright ring, swelling and fading, to catch the eye
+    const qreal ring = 18.0 + 10.0 * std::fmod(clockTime_ * 0.8, 1.0);
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(QColor(255, 245, 190, static_cast<int>(230 * (1.0 - (ring - 18.0) / 10.0))), 2.0));
+    p.drawEllipse(c, ring, ring);
+
+    // the key: its bow, the shaft, two teeth
+    p.save();
+    p.translate(c + QPointF(-3.0, 0.0));
+    p.scale(2.3, 2.3);
+    p.setPen(QPen(QColor(150, 110, 20), 1.0));
+    p.setBrush(QColor(250, 205, 60));
+    p.drawEllipse(QPointF(-5, 0), 4.5, 4.5);
+    p.drawRect(QRectF(-1, -1.5, 10, 3));
+    p.drawRect(QRectF(5, 1.5, 2, 3));
+    p.drawRect(QRectF(8, 1.5, 2, 4));
+    p.setBrush(QColor(60, 45, 20));
+    p.drawEllipse(QPointF(-5, 0), 1.6, 1.6);
+    p.restore();
+
+    // a twinkle going round it
+    const qreal turn = clockTime_ * 2.5;
+    p.setBrush(QColor(255, 255, 230));
+    for (int i = 0; i < 3; ++i)
+    {
+        const qreal a = turn + i * 2.0 * PI / 3.0;
+        p.drawEllipse(c + QPointF(20.0 * std::cos(a), 14.0 * std::sin(a)), 1.6, 1.6);
+    }
+
+    // the sign
+    auto small = p.font();
+    small.setBold(true);
+    small.setPointSizeF(std::max(small.pointSizeF() - 1.0, 7.0));
+    p.setFont(small);
+    const QString text = tr("KEY: DRIVE ME!");
+    const qreal wide = p.fontMetrics().horizontalAdvance(text) + 10.0;
+    const QRectF sign(c.x() - wide / 2.0, c.y() - 46.0, wide, 16.0);
+    p.setPen(QPen(QColor(150, 110, 20), 1.0));
+    p.setBrush(QColor(30, 30, 36, 220));
+    p.drawRoundedRect(sign, 4.0, 4.0);
+    p.setPen(QColor(255, 210, 80));
+    p.drawText(sign, Qt::AlignCenter, text);
+    p.setBrush(QColor(255, 210, 80));
+    p.setPen(Qt::NoPen);
+    const qreal tip = sign.bottom() + 9.0 + 2.0 * pulse;
+    p.drawPolygon(QPolygonF { QPointF(c.x() - 4.0, tip - 6.0), QPointF(c.x() + 4.0, tip - 6.0), QPointF(c.x(), tip) });
 }
 
 // standing on the rover with the key: the runner takes the wheel
@@ -8201,6 +8264,8 @@ void FluxRunner::paintRover(QPainter &p) const
     p.setRenderHint(QPainter::SmoothPixmapTransform, rover_.slope != 0.0);
     p.drawPixmap(QPointF(-width / 2, -ROVER_HEIGHT), pixmap);
     p.restore();
+    if (roverKeyOn_)
+        paintRoverKey(p);
 }
 
 QPixmap FluxRunner::figurePortrait(int figure, qreal dpr)
@@ -9159,8 +9224,8 @@ void FluxRunnerPanel::showHowTo(bool kinect)
             { tr("Crouch"), tr("↓ or S. On a sampling tube, it takes you down the tube.") },
             loggers,
             { tr("Throw the filter"), tr("X or Shift, once you have a filter.") },
-            { tr("Drive the rover"), tr("Bump the rover key out of a logger, then stand on the "
-                                        "rover: \u2190 \u2192 drive it, over the gaps too. Space or Esc "
+            { tr("Drive the rover"), tr("Grab the gold key riding on the rover and land on its "
+                                        "deck: \u2190 \u2192 drive it, over the gaps too. Space or Esc "
                                         "gets off.") },
             { tr("Pause"), tr("P or Esc. While paused, Q gives up the run.") }
         }, tr("M mutes the sound · F11 window or full screen · Ctrl+Q quits"));
@@ -9179,8 +9244,8 @@ void FluxRunnerPanel::showHowTo(bool kinect)
         { tr("Crouch"), tr("Squat down. On a sampling tube, it takes you down the tube.") },
         loggers,
         { tr("Throw the filter"), tr("Throw overarm towards the screen, once you have a filter.") },
-        { tr("Drive the rover"), tr("With the rover key from a logger, stand on the rover and run "
-                                    "on the spot to drive it, over the gaps too. Jump to get off.") },
+        { tr("Drive the rover"), tr("Jump onto the rover and grab the gold key on its deck; then "
+                                    "run on the spot to drive it, over the gaps too. Jump to get off.") },
         { tr("Pause, carry on"), tr("Hold both hands above your head for a second.") }
     }, tr("Esc pauses, and Q then gives up the run · M mutes the sound · F11 window or full screen · Ctrl+Q quits"));
 }

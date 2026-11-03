@@ -162,7 +162,17 @@ void TestLevels::troubleKeepsRising()
 
 void TestLevels::lessHelpLater()
 {
-    QVERIFY(stats_.at(15).help < stats_.at(5).help);
+    // a handful of power-ups a level is a small, noisy count: five levels
+    // around the end of the first ramp against five near the second's end
+    auto help = [this](int from, int to)
+    {
+        qreal sum = 0.0;
+        for (int l = from; l <= to; ++l)
+            sum += stats_.at(l - 1).help;
+        return sum / (to - from + 1);
+    };
+    QVERIFY2(help(14, 18) < help(4, 8),
+             qPrintable(QStringLiteral("help at levels 14-18: %1, at 4-8: %2").arg(help(14, 18)).arg(help(4, 8))));
 }
 
 QTEST_MAIN(TestLevels)

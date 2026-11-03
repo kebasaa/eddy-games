@@ -183,7 +183,7 @@ private:
     enum class State { Idle, Card, Running, Paused, Dying, Piping, Cleared, Over };
     enum KeyBit : unsigned { KeyLeft = 1, KeyRight = 2, KeyJump = 4, KeyDown = 8 };
     enum class Power { Small, Hat, Filter };
-    enum class Item { Coin, Hat, Filter, Coffee, RoverKey };
+    enum class Item { Coin, Hat, Filter, Coffee };
     // the hats a logger can hold; each site has its own, and caps are everywhere
     enum class HatStyle { Cap, Cowboy, Sombrero, Safari, Beanie, Tyrolean, Ranger, Souwester };
     // the shared foes first, then each site's own
@@ -416,6 +416,8 @@ private:
     // moves the rover by dx if it can go there; false if something stops it
     bool moveRover(qreal dx);
     void startDriving();
+    QPointF roverKeyAt() const;
+    void paintRoverKey(QPainter& p) const;
     void drive(qreal dt);
     void leaveRover();
     void paintRover(QPainter& p) const;
@@ -543,7 +545,9 @@ private:
     bool hasRover_;
     Rover rover_;
     bool onRover_;          // the runner is riding it
-    bool hasRoverKey_;      // the key from a logger: the next ride is a drive
+    bool roverKeyOn_;       // the key rides on the rover, there to be taken
+    bool roverAnnounced_;   // the rover and its key have been pointed out
+    bool hasRoverKey_;      // the key taken: the next ride is a drive
     bool driving_;          // the runner is driving it
     bool roverAway_;        // driven and left: it makes its own slow way
     qreal roverVel_;
