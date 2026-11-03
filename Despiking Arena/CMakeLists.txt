@@ -27,6 +27,10 @@ qt_add_executable(DespikingArena WIN32
     src/miniaudio_impl.c
     src/howtobox.cpp
     src/howtobox.h
+    src/scorebox.cpp
+    src/scorebox.h
+    src/scoreboard.cpp
+    src/scoreboard.h
     src/tilt.h
     src/kinectaim.cpp
     src/kinectaim.h
@@ -64,6 +68,11 @@ if(BUILD_TESTING)
     target_include_directories(tst_kinectaim PRIVATE src)
     target_link_libraries(tst_kinectaim PRIVATE Qt6::Gui Qt6::Test)
     add_test(NAME tst_kinectaim COMMAND tst_kinectaim)
+
+    qt_add_executable(tst_scoreboard tests/tst_scoreboard.cpp src/scoreboard.cpp)
+    target_include_directories(tst_scoreboard PRIVATE src)
+    target_link_libraries(tst_scoreboard PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME tst_scoreboard COMMAND tst_scoreboard)
 
     qt_add_executable(tst_tilt tests/tst_tilt.cpp)
     target_include_directories(tst_tilt PRIVATE src)

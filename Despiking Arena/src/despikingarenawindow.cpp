@@ -27,6 +27,9 @@
 #include <QPixmap>
 #include <QProgressBar>
 #include <QButtonGroup>
+#include <QComboBox>
+#include <QDir>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QShortcut>
@@ -41,6 +44,7 @@
 #include "despikearena.h"
 #include "eastereggwidgets.h"
 #include "gameaudio.h"
+#include "scorebox.h"
 #include "howtobox.h"
 
 using namespace EggUi;
@@ -764,7 +768,10 @@ DespikingArenaWindow::DespikingArenaWindow(QWidget *parent) :
     kinectStatus_(makeText()),
     holdBar_(makeBar()),
     kinect_(new KinectSensor(this)),
-    kinectMode_(false)
+    kinectMode_(false),
+    board_(QDir(ScoreBoard::dataDir(QStringLiteral("Despiking Arena"))).filePath(QStringLiteral("scores.json"))),
+    player_(new QComboBox),
+    scores_(new ScoreBox)
 {
     setWindowTitle(QStringLiteral("Despiking Arena"));
     setWindowIcon(appIcon());
@@ -779,6 +786,20 @@ DespikingArenaWindow::DespikingArenaWindow(QWidget *parent) :
 
     auto quit = makeButton(tr("Quit"));
     connect(quit, &QPushButton::clicked, this, &QWidget::close);
+
+    //> Who is playing: a name typed in, or picked from those who played
+    //> before, the most recent first.
+    board_.load();
+    player_->setEditable(true);
+    player_->setInsertPolicy(QComboBox::NoInsert);
+    player_->setMinimumContentsLength(ScoreBoard::MAX_NAME);
+    player_->addItems(board_.playerNames());
+    player_->lineEdit()->setMaxLength(ScoreBoard::MAX_NAME);
+    player_->lineEdit()->setPlaceholderText(tr("Type your name"));
+    connect(player_, &QComboBox::currentTextChanged, this, &DespikingArenaWindow::choosePlayer);
+    auto playerLabel = makeText(tr("Player:"));
+    playerLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+    auto playerRow = centredRow({ playerLabel, player_ });
 
     auto playAgain = makeButton(tr("Play again"));
     connect(playAgain, &QPushButton::clicked, this, &DespikingArenaWindow::startGame);
@@ -821,15 +842,20 @@ DespikingArenaWindow::DespikingArenaWindow(QWidget *parent) :
     //> The menu is a column in the middle of the screen, as wide as about
     //> 45 lines of text are high, so it grows with the font.
     auto column = new QWidget;
-    column->setMaximumWidth(45 * fontMetrics().height());
+    column->setMaximumWidth(70 * fontMetrics().height());
     column->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     auto columnLayout = new QVBoxLayout(column);
     columnLayout->setContentsMargins(0, 0, 0, 0);
     columnLayout->setSpacing(16);
     columnLayout->addWidget(makeTitle(QStringLiteral("Despiking Arena")));
     columnLayout->addWidget(makeText(tr("Despike or die.")));
+    columnLayout->addLayout(playerRow);
     columnLayout->addLayout(controlsRow);
-    columnLayout->addWidget(controlsText_);
+    auto boxes = new QHBoxLayout;
+    boxes->setSpacing(fontMetrics().height());
+    boxes->addWidget(controlsText_, 3);
+    boxes->addWidget(scores_, 2, Qt::AlignTop);
+    columnLayout->addLayout(boxes);
     columnLayout->addLayout(centredRow({ launchButton_, quit }));
     columnLayout->addWidget(kinectStatus_);
     columnLayout->addWidget(holdBar_);
@@ -883,6 +909,10 @@ DespikingArenaWindow::DespikingArenaWindow(QWidget *parent) :
 
     setKinectMode(false);
     reset();
+    // the last one to play, ready to go again
+    if (player_->count() > 0)
+        player_->setCurrentIndex(0);
+    choosePlayer(player_->currentText());
 }
 
 void DespikingArenaWindow::useKinect()
@@ -901,6 +931,11 @@ QIcon DespikingArenaWindow::appIcon()
 
 void DespikingArenaWindow::launch()
 {
+    const QString name = playerName();
+    if (name.isEmpty())
+        return;
+    board_.touch(name);
+    board_.save();
     launchButton_->setEnabled(false);
     setControlsEnabled(false);
     // the instructions are for the intro; the loading and the rank take their place
@@ -945,6 +980,14 @@ void DespikingArenaWindow::showGameResult(int score, int despiked, int escaped, 
     tag_->setText(QStringLiteral("<i>%1</i>").arg(
         pickFresh(doomSentences()).toHtmlEscaped()));
 
+    // on the board, picked out
+    const QString run = board_.add(playerName(), score,
+                                   tr("despiked %1 · accuracy %2%").arg(despiked).arg(accuracy));
+    board_.save();
+    stats_->setText(stats_->text() + QStringLiteral("<br>")
+                    + tr("<b>On the board: #%1.</b>").arg(board_.rank(run)));
+    scores_->setEntries(board_.top(10), run);
+
     stack_->setCurrentWidget(menu_);
     GameAudio::instance().stopMusic();
     result_->setVisible(true);
@@ -966,10 +1009,11 @@ void DespikingArenaWindow::reset()
     bar_->setVisible(false);
     status_->clear();
     status_->setVisible(false);
-    launchButton_->setEnabled(true);
     launchButton_->setVisible(true);
     controlsText_->setVisible(true);
     setControlsEnabled(true);
+    scores_->setEntries(board_.top(10));
+    choosePlayer(player_->currentText());
     arena_->setAim(std::nullopt);
     kinectAim_.resetConfirm();
     updateKinectStatus();
@@ -981,7 +1025,7 @@ bool DespikingArenaWindow::atIntro() const
 {
     // isHidden, not isVisible: this is also asked before the window is shown
     return stack_->currentWidget() == menu_ && !launchButton_->isHidden()
-        && launchButton_->isEnabled();
+        && result_->isHidden() && bar_->isHidden();
 }
 
 void DespikingArenaWindow::toggleFullScreen()
@@ -1059,6 +1103,7 @@ void DespikingArenaWindow::setKinectMode(bool on)
 void DespikingArenaWindow::setControlsEnabled(bool enabled)
 {
     mouseButton_->setEnabled(enabled);
+    player_->setEnabled(enabled);
     kinectButton_->setEnabled(enabled && KinectSensor::runtimeAvailable());
 }
 
@@ -1098,7 +1143,7 @@ void DespikingArenaWindow::kinectFrame(const KinectSkeleton &skeleton)
                 break;
             case KinectAim::Event::Kind::Confirm:
                 // "OK" on the menu: launch, or another round
-                if (!playing && atIntro())
+                if (!playing && atIntro() && !playerName().isEmpty())
                     launch();
                 else if (!playing && !result_->isHidden())
                     startGame();
@@ -1131,7 +1176,11 @@ void DespikingArenaWindow::updateKinectStatus()
                 text = tr("Kinect: stand in front of the sensor");
                 break;
             case KinectSensor::State::Tracking:
-                if (atIntro())
+                if (atIntro() && playerName().isEmpty())
+                {
+                    text = tr("Kinect: type your name first, then raise both hands");
+                }
+                else if (atIntro())
                 {
                     text = tr("Kinect: raise both hands to launch");
                     holding = true;
@@ -1155,4 +1204,19 @@ void DespikingArenaWindow::updateKinectStatus()
     holdBar_->setVisible(holding);
     if (holding)
         holdBar_->setValue(qRound(100 * kinectAim_.confirmProgress()));
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// the players
+
+QString DespikingArenaWindow::playerName() const
+{
+    return ScoreBoard::normalise(player_->currentText());
+}
+
+// a round needs a name to go on the board under
+void DespikingArenaWindow::choosePlayer(const QString &name)
+{
+    launchButton_->setEnabled(!ScoreBoard::normalise(name).isEmpty());
+    updateKinectStatus();
 }

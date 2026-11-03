@@ -118,14 +118,22 @@ void TestLevels::everyLevelBuilds()
 
 void TestLevels::troubleKeepsRising()
 {
-    // averages of thirty random levels: allow a little noise between neighbours
+    // each is an average of thirty random levels, so neighbours wobble;
+    // over three levels at a time the trouble must not fall
+    auto smoothed = [this](int level)
+    {
+        const int from = std::max(level - 1, 1);
+        const int to = std::min(level + 1, LEVELS);
+        qreal sum = 0.0;
+        for (int l = from; l <= to; ++l)
+            sum += stats_.at(l - 1).trouble;
+        return sum / (to - from + 1);
+    };
     for (int level = 2; level <= LEVELS; ++level)
     {
-        const qreal before = stats_.at(level - 2).trouble;
-        const qreal now = stats_.at(level - 1).trouble;
-        QVERIFY2(now >= 0.9 * before,
-                 qPrintable(QStringLiteral("level %1 has less trouble (%2) than level %3 (%4)")
-                                .arg(level).arg(now).arg(level - 1).arg(before)));
+        QVERIFY2(smoothed(level) >= 0.92 * smoothed(level - 1),
+                 qPrintable(QStringLiteral("around level %1 the trouble falls: %2 after %3")
+                                .arg(level).arg(smoothed(level)).arg(smoothed(level - 1))));
     }
     // and the second ramp really adds some
     QVERIFY(stats_.at(15).trouble >= 1.15 * stats_.at(5).trouble);

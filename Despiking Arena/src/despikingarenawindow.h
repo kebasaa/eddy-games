@@ -26,12 +26,15 @@
 
 #include "kinectaim.h"
 #include "kinectsensor.h"
+#include "scoreboard.h"
 
 class DespikeArena;
 class FakeLoading;
 class HowToBox;
 class QButtonGroup;
+class QComboBox;
 class QLabel;
+class ScoreBox;
 class QProgressBar;
 class QPushButton;
 class QStackedWidget;
@@ -71,6 +74,9 @@ private:
     void kinectFrame(const KinectSkeleton& skeleton);
     void updateKinectStatus();
 
+    QString playerName() const;
+    void choosePlayer(const QString& name);
+
     QStackedWidget* stack_;
     QWidget* menu_;
     FakeLoading* loading_;
@@ -92,6 +98,10 @@ private:
     KinectSensor* kinect_;
     KinectAim kinectAim_;
     bool kinectMode_;
+
+    ScoreBoard board_;
+    QComboBox* player_;
+    ScoreBox* scores_;
 };
 
 #endif // DESPIKINGARENAWINDOW_H

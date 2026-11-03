@@ -26,9 +26,14 @@
 #include "eastereggwidgets.h"
 #include "gameaudio.h"
 #include "howtobox.h"
+#include "scorebox.h"
 
 #include <QButtonGroup>
+#include <QComboBox>
+#include <QDir>
 #include <QFocusEvent>
+#include <QJsonObject>
+#include <QLineEdit>
 #include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QImage>
@@ -53,6 +58,8 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <utility>
+#include <vector>
 
 using namespace EggUi;
 
@@ -462,17 +469,41 @@ private:
 class SpriteSheet
 {
 public:
-    // the strip of one of the two figures, or the other if that one is broken
+    // the strip of one of the figures, or the first that works if it is broken
     static SpriteSheet& sheet(int figure)
     {
         static SpriteSheet first(QStringLiteral(":/icons/figure"));
         static SpriteSheet second(QStringLiteral(":/icons/figure2"));
-        SpriteSheet& wanted = figure == 1 ? second : first;
-        SpriteSheet& other = figure == 1 ? first : second;
-        return (wanted.valid() || !other.valid()) ? wanted : other;
+        static SpriteSheet third(QStringLiteral(":/icons/figure3"));
+        const std::array<SpriteSheet*, 3> all { &first, &second, &third };
+        SpriteSheet& wanted = *all[std::clamp(figure, 0, 2)];
+        if (wanted.valid())
+            return wanted;
+        for (SpriteSheet* other : all)
+        {
+            if (other->valid())
+                return *other;
+        }
+        return wanted;
     }
 
     bool valid() const { return valid_; }
+
+    // where the head is in a frame, facing right: its top and the middle of
+    // it from the feet, and its width, in game pixels; found in the picture
+    struct Head
+    {
+        qreal dx = 0.0;
+        qreal top = 0.0;
+        qreal width = 0.0;
+        bool found = false;
+    };
+    Head head(int index) const
+    {
+        while (!present_[index] && index != Stand)
+            index = FALLBACK[index];
+        return heads_[index];
+    }
 
     int runFrames() const
     {
@@ -491,9 +522,14 @@ public:
 private:
     explicit SpriteSheet(const QString& path)
     {
-        const QImage strip(path);
-        if (strip.isNull() || !strip.hasAlphaChannel() || strip.height() < 32
-            || strip.width() % strip.height() != 0)
+        QImage strip(path);
+        if (strip.isNull() || !strip.hasAlphaChannel() || strip.height() < 32)
+            return;
+        // a strip drawn at another size, or with roomier cells, is brought
+        // to the game's own: square cells, the figure standing as tall
+        if (strip.width() != FrameCount * strip.height() && strip.width() != 5 * strip.height())
+            strip = normalised(strip, FrameCount);
+        if (strip.isNull())
             return;
 
         const int cell = strip.height();
@@ -511,6 +547,209 @@ private:
             present_[slot] = !isEmpty(source_[slot]);
         }
         valid_ = present_[Stand];
+        if (valid_)
+            findHeads();
+    }
+
+    // Square cells from a strip of count frames side by side, whatever their
+    // shape: each frame scaled so the standing figure is as tall as the
+    // game's own (120 of 128), feet on the same row, in the middle of its cell.
+    static QImage normalised(const QImage& strip, int count)
+    {
+        const QImage image = strip.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        const qreal cellWidth = qreal(image.width()) / count;
+        auto opaque = [&image](int x, int y) { return qAlpha(image.pixel(x, y)) > 40; };
+
+        // the standing frame's top, and the lowest feet of any frame
+        int standTop = -1;
+        int feet = -1;
+        for (int i = 0; i < count; ++i)
+        {
+            const int x0 = qRound(i * cellWidth);
+            const int x1 = qRound((i + 1) * cellWidth);
+            for (int y = 0; y < image.height(); ++y)
+            {
+                for (int x = x0; x < x1; x += 2)
+                {
+                    if (opaque(x, y))
+                    {
+                        if (i == 0 && standTop < 0)
+                            standTop = y;
+                        feet = std::max(feet, y);
+                        break;
+                    }
+                }
+            }
+        }
+        if (standTop < 0 || feet <= standTop)
+            return QImage();
+
+        const qreal scale = 120.0 / (feet - standTop + 1);
+        QImage out(128 * count, 128, QImage::Format_ARGB32_Premultiplied);
+        out.fill(Qt::transparent);
+        QPainter p(&out);
+        p.setRenderHint(QPainter::SmoothPixmapTransform);
+        for (int i = 0; i < count; ++i)
+        {
+            const int x0 = qRound(i * cellWidth);
+            const int x1 = qRound((i + 1) * cellWidth);
+            p.save();
+            p.setClipRect(QRect(i * 128, 0, 128, 128));
+            p.translate(i * 128 + 64.0, 125.0);
+            p.scale(scale, scale);
+            p.translate(-(x0 + x1) / 2.0, -feet);
+            p.drawImage(QPoint(x0, 0), withoutStrays(image.copy(x0, 0, x1 - x0, image.height())));
+            p.restore();
+        }
+        return out;
+    }
+
+    // A cell without the bits of its neighbours that reach over its sides:
+    // small shapes touching the left or right edge, not joined to the figure.
+    static QImage withoutStrays(QImage cell)
+    {
+        const int w = cell.width();
+        const int h = cell.height();
+        std::vector<int> label(size_t(w) * h, -1);
+        std::vector<int> sizes;
+        std::vector<bool> touchesSide;
+        auto opaque = [&cell](int x, int y) { return qAlpha(cell.pixel(x, y)) > 40; };
+        std::vector<QPoint> stack;
+        for (int y = 0; y < h; ++y)
+        {
+            for (int x = 0; x < w; ++x)
+            {
+                if (label[size_t(y) * w + x] >= 0 || !opaque(x, y))
+                    continue;
+                const int id = static_cast<int>(sizes.size());
+                sizes.push_back(0);
+                touchesSide.push_back(false);
+                stack.push_back(QPoint(x, y));
+                label[size_t(y) * w + x] = id;
+                while (!stack.empty())
+                {
+                    const QPoint q = stack.back();
+                    stack.pop_back();
+                    ++sizes[id];
+                    if (q.x() == 0 || q.x() == w - 1)
+                        touchesSide[id] = true;
+                    for (const QPoint d : { QPoint(1, 0), QPoint(-1, 0), QPoint(0, 1), QPoint(0, -1) })
+                    {
+                        const QPoint n = q + d;
+                        if (n.x() < 0 || n.y() < 0 || n.x() >= w || n.y() >= h)
+                            continue;
+                        int& l = label[size_t(n.y()) * w + n.x()];
+                        if (l < 0 && opaque(n.x(), n.y()))
+                        {
+                            l = id;
+                            stack.push_back(n);
+                        }
+                    }
+                }
+            }
+        }
+        if (sizes.empty())
+            return cell;
+        const int largest = *std::max_element(sizes.begin(), sizes.end());
+        for (int y = 0; y < h; ++y)
+        {
+            for (int x = 0; x < w; ++x)
+            {
+                const int id = label[size_t(y) * w + x];
+                if (id >= 0 && touchesSide[id] && sizes[id] < largest / 20)
+                    cell.setPixel(x, y, 0);
+            }
+        }
+        return cell;
+    }
+
+    //> The head, in each frame. Standing, it is the top of the figure, and
+    //> its width there is the head's width in every frame. In the others it
+    //> is the first shape from the top that is about a head wide a little way
+    //> down: a raised fist is narrower, arms joined to the head wider. A
+    //> frame where none is found takes the standing head, moved as the old
+    //> fixed spots move.
+    void findHeads()
+    {
+        const int cell = source_[Stand].height();
+        const qreal toGame = 64.0 / cell;
+        auto runAt = [](const QImage& img, int y, int x, int& left, int& right)
+        {
+            if (y < 0 || y >= img.height() || x < 0 || x >= img.width()
+                || qAlpha(img.pixel(x, y)) <= 40)
+                return false;
+            left = right = x;
+            while (left > 0 && qAlpha(img.pixel(left - 1, y)) > 40)
+                --left;
+            while (right < img.width() - 1 && qAlpha(img.pixel(right + 1, y)) > 40)
+                ++right;
+            return true;
+        };
+        const int below = std::max(cell * 12 / 128, 2);     // a little way into the head
+
+        // standing: the top of the figure, and the widest the head gets just below
+        const QImage& stand = source_[Stand];
+        int standTop = -1, standCentre = 0, standWidth = 0;
+        for (int y = 0; y < stand.height() && standTop < 0; ++y)
+        {
+            for (int x = 0; x < stand.width(); ++x)
+            {
+                int l = 0, r = 0;
+                if (!runAt(stand, y, x, l, r))
+                    continue;
+                standTop = y;
+                standCentre = (l + r) / 2;
+                break;
+            }
+        }
+        if (standTop < 0)
+            return;
+        for (int y = standTop + below / 2; y <= standTop + cell / 4; ++y)
+        {
+            int l = 0, r = 0;
+            if (runAt(stand, y, standCentre, l, r))
+            {
+                standWidth = std::max(standWidth, r - l + 1);
+                standCentre = (l + r) / 2;
+            }
+        }
+        if (standWidth <= 0)
+            return;
+        auto spot = [&](int centre, int top)
+        {
+            return Head { (centre - cell / 2.0) * toGame, (top - (cell - 3)) * toGame,
+                          standWidth * toGame, true };
+        };
+        heads_[Stand] = spot(standCentre, standTop);
+
+        for (int i = 0; i < FrameCount; ++i)
+        {
+            if (i == Stand || !present_[i])
+                continue;
+            const QImage& img = source_[i];
+            for (int y = 0; y < img.height() && !heads_[i].found; ++y)
+            {
+                for (int x = 0; x < img.width() && !heads_[i].found; ++x)
+                {
+                    int l = 0, r = 0;
+                    if (!runAt(img, y, x, l, r))
+                        continue;
+                    int hl = 0, hr = 0;
+                    const bool head = runAt(img, y + below, (l + r) / 2, hl, hr)
+                                      && hr - hl + 1 >= 0.7 * standWidth
+                                      && hr - hl + 1 <= 1.3 * standWidth;
+                    if (head)
+                        heads_[i] = spot((hl + hr) / 2, y);
+                    x = r;
+                }
+            }
+            if (!heads_[i].found)
+            {
+                heads_[i] = heads_[Stand];
+                heads_[i].dx += HAT_SPOTS[i].dx - HAT_SPOTS[Stand].dx;
+                heads_[i].top += HAT_SPOTS[i].top - HAT_SPOTS[Stand].top;
+            }
+        }
     }
 
     static bool isEmpty(const QImage& image)
@@ -547,6 +786,7 @@ private:
     bool valid_ = false;
     std::array<QImage, FrameCount> source_;
     std::array<bool, FrameCount> present_ {};
+    std::array<Head, FrameCount> heads_ {};
     std::array<QPixmap, FrameCount> right_;
     std::array<QPixmap, FrameCount> left_;
     qreal dpr_ = 0.0;
@@ -2883,7 +3123,7 @@ void FluxRunner::setPauseHint(const QString &hint)
 
 void FluxRunner::startRun(int figure)
 {
-    figure_ = std::clamp(figure, 0, 1);
+    figure_ = std::clamp(figure, 0, FIGURE_COUNT - 1);
     lives_ = START_LIVES;
     score_ = 0;
     levelsCleared_ = 0;
@@ -2904,6 +3144,26 @@ void FluxRunner::startRun(int figure)
 void FluxRunner::nextLevel()
 {
     startLevel(level_ + 1);
+}
+
+void FluxRunner::resumeRun(const RunCheckpoint &cp)
+{
+    figure_ = std::clamp(cp.figure, 0, FIGURE_COUNT - 1);
+    lives_ = START_LIVES;
+    score_ = cp.score;
+    levelsCleared_ = cp.levelsCleared;
+    runCoins_ = cp.runCoins;
+    runTotalCoins_ = cp.runTotalCoins;
+    runDefeated_ = cp.runDefeated;
+    runGaps_ = cp.runGaps;
+    runLivesLost_ = cp.runLivesLost;
+    runSeconds_ = cp.runSeconds;
+    qualitySum_ = cp.qualitySum;
+    qualityWeight_ = cp.qualityWeight;
+    firstSite_ = cp.firstSite;
+    power_ = Power::Small;
+    timedOut_ = false;
+    startLevel(std::max(cp.level, 1));
 }
 
 void FluxRunner::startLevel(int level)
@@ -2973,6 +3233,12 @@ void FluxRunner::startLevel(int level)
     cardDuration_ = NEW_LEVEL_CARD_S;
     announce(pickFresh(seasonLines(seasonIndex_)), ICE);
     bannerAge_ = -cardDuration_;    // shown once the card has gone
+
+    // where this level began, to carry on from later
+    checkpoint_ = { level_, score_, levelsCleared_, runCoins_, runTotalCoins_, runDefeated_,
+                    runGaps_, runLivesLost_, runSeconds_, qualitySum_, qualityWeight_,
+                    firstSite_, figure_ };
+    emit levelStarted();
 
     setFocus(Qt::OtherFocusReason);
     clock_.start();
@@ -7153,30 +7419,43 @@ void FluxRunner::paintPlayer(QPainter &p) const
     const int frame = playerFrame();
     paintFigure(p, player_.feet, frame, facingLeft_, 1.0);
 
-    if (power_ != Power::Small && frame != Hurt)
+    if (power_ != Power::Small)
+        paintHeadgear(p, player_.feet, frame, facingLeft_);
+    p.restore();
+}
+
+// The hat or the sonic helmet, on the runner's head in that frame: sat down
+// on it, the crown at least as wide, fitted to the head found in this
+// figure's picture (or else the old fixed spots).
+void FluxRunner::paintHeadgear(QPainter &p, const QPointF &feet, int frame, bool left) const
+{
+    if (frame == Hurt)
+        return;
+    const auto head = SpriteSheet::sheet(figure_).head(frame);
+    const HatSpot spot = HAT_SPOTS[frame];
+    const qreal dx = head.found ? head.dx : spot.dx;
+    const qreal headWidth = head.found ? head.width : 20.0;
+    const QPointF brim(feet.x() + (left ? -dx : dx),
+                       feet.y() + (head.found ? head.top + 0.45 * headWidth : spot.top + 5));
+    const qreal scale = 1.05 * headWidth / 20.0;
+    if (power_ == Power::Hat)
     {
-        const HatSpot spot = HAT_SPOTS[frame];
-        const qreal hx = player_.feet.x() + (facingLeft_ ? -spot.dx : spot.dx);
-        const qreal top = player_.feet.y() + spot.top;
-        if (power_ == Power::Hat)
-        {
-            paintHat(p, hatStyle_, QPointF(hx, top + 5), facingLeft_);
-        }
-        else
-        {
-            p.setPen(QPen(FILTER_ORANGE.darker(150), 1));
-            p.setBrush(FILTER_ORANGE);
-            p.drawChord(QRectF(hx - 11, top - 4, 22, 18), 0, 180 * 16);
-            p.drawRect(QRectF(hx - 14, top + 4, 28, 3));
-        }
-        if (power_ == Power::Filter)
-        {
-            // the sonic's three arms on top
-            p.setPen(QPen(QColor(70, 70, 70), 1.4));
-            for (int i = -1; i <= 1; ++i)
-                p.drawLine(QPointF(hx + i * 3, top - 4), QPointF(hx + i * 5, top - 11));
-        }
+        paintHat(p, hatStyle_, brim, left, scale);
+        return;
     }
+
+    // the filter: a sonic for a helmet, its three arms on top
+    p.save();
+    p.translate(brim);
+    p.scale(left ? -scale : scale, scale);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(FILTER_ORANGE.darker(150), 1));
+    p.setBrush(FILTER_ORANGE);
+    p.drawChord(QRectF(-12, -11, 24, 22), 0, 180 * 16);
+    p.drawRect(QRectF(-14, -1, 28, 3));
+    p.setPen(QPen(QColor(70, 70, 70), 1.4));
+    for (int i = -1; i <= 1; ++i)
+        p.drawLine(QPointF(i * 3, -11), QPointF(i * 5, -18));
     p.restore();
 }
 
@@ -7278,6 +7557,12 @@ void FluxRunner::paintRover(QPainter &p) const
                  pixmap);
 }
 
+QPixmap FluxRunner::figurePortrait(int figure, qreal dpr)
+{
+    auto& sheet = SpriteSheet::sheet(figure);
+    return sheet.valid() ? sheet.frame(Stand, false, dpr) : QPixmap();
+}
+
 // the hat this site's loggers hold: its own, or now and then a cap
 FluxRunner::HatStyle FluxRunner::siteHat() const
 {
@@ -7304,14 +7589,14 @@ FluxRunner::HatStyle FluxRunner::siteHat() const
     return HatStyle::Cap;
 }
 
-// A hat, drawn facing right around base: the middle of its brim line, where
-// the old hard hat's brim sat. Facing left it is mirrored.
-void FluxRunner::paintHat(QPainter &p, HatStyle style, const QPointF &base, bool left)
+// A hat, drawn facing right around base: the middle of its brim line, at
+// the forehead. Facing left it is mirrored; scale fits it to the head.
+void FluxRunner::paintHat(QPainter &p, HatStyle style, const QPointF &base, bool left, qreal scale)
 {
+    // drawn for a head 20 px wide; every crown is at least that at the brim
     p.save();
     p.translate(base);
-    if (left)
-        p.scale(-1.0, 1.0);
+    p.scale(left ? -scale : scale, scale);
     p.setRenderHint(QPainter::Antialiasing);
 
     auto outline = [&p](const QColor& fill)
@@ -7326,7 +7611,7 @@ void FluxRunner::paintHat(QPainter &p, HatStyle style, const QPointF &base, bool
         {
             const QColor red(205, 45, 45);
             outline(red);
-            p.drawChord(QRectF(-10, -11, 20, 22), 0, 180 * 16);
+            p.drawChord(QRectF(-11.5, -12, 23, 24), 0, 180 * 16);
             // the visor, out to the front
             QPainterPath visor;
             visor.moveTo(4, -1);
@@ -7335,7 +7620,7 @@ void FluxRunner::paintHat(QPainter &p, HatStyle style, const QPointF &base, bool
             visor.closeSubpath();
             p.drawPath(visor);
             p.setBrush(red.lighter(130));
-            p.drawEllipse(QPointF(0, -11), 1.6, 1.2);
+            p.drawEllipse(QPointF(0, -12), 1.6, 1.2);
             p.setPen(QPen(Qt::white, 1.2));
             p.drawLine(QPointF(-6, -5), QPointF(4, -5));
             break;
@@ -7354,16 +7639,16 @@ void FluxRunner::paintHat(QPainter &p, HatStyle style, const QPointF &base, bool
             p.drawPath(brim);
             // the crown, dented on top
             QPainterPath crown;
-            crown.moveTo(-8, -1);
-            crown.lineTo(-9, -12);
-            crown.quadTo(-4, -15, 0, -12);
-            crown.quadTo(4, -15, 9, -12);
-            crown.lineTo(8, -1);
+            crown.moveTo(-11, -1);
+            crown.lineTo(-10.5, -13);
+            crown.quadTo(-5, -16, 0, -13);
+            crown.quadTo(5, -16, 10.5, -13);
+            crown.lineTo(11, -1);
             crown.closeSubpath();
             p.drawPath(crown);
             p.setPen(Qt::NoPen);
             p.setBrush(QColor(70, 40, 20));
-            p.drawRect(QRectF(-8.5, -4, 17, 2.2));
+            p.drawRect(QRectF(-11, -4, 22, 2.2));
             break;
         }
         case HatStyle::Sombrero:
@@ -7380,18 +7665,18 @@ void FluxRunner::paintHat(QPainter &p, HatStyle style, const QPointF &base, bool
             p.drawPath(brim);
             // the tall crown
             QPainterPath crown;
-            crown.moveTo(-7, 0);
-            crown.quadTo(-8, -16, 0, -17);
-            crown.quadTo(8, -16, 7, 0);
+            crown.moveTo(-11, 0);
+            crown.quadTo(-10, -17, 0, -18);
+            crown.quadTo(10, -17, 11, 0);
             crown.closeSubpath();
             p.drawPath(crown);
             // a red band with green stitches
             p.setPen(Qt::NoPen);
             p.setBrush(QColor(200, 40, 40));
-            p.drawRect(QRectF(-7, -4.5, 14, 2.5));
+            p.drawRect(QRectF(-10.5, -4.5, 21, 2.5));
             p.setBrush(QColor(40, 150, 60));
-            for (int i = -2; i <= 2; ++i)
-                p.drawRect(QRectF(i * 2.6 - 0.6, -4.2, 1.2, 1.9));
+            for (int i = -3; i <= 3; ++i)
+                p.drawRect(QRectF(i * 2.8 - 0.6, -4.2, 1.2, 1.9));
             break;
         }
         case HatStyle::Safari:
@@ -7400,12 +7685,12 @@ void FluxRunner::paintHat(QPainter &p, HatStyle style, const QPointF &base, bool
             outline(khaki);
             // the short brim all round, and the high dome of a pith helmet
             p.drawEllipse(QRectF(-16, -3, 32, 6));
-            p.drawChord(QRectF(-11, -15, 22, 28), 0, 180 * 16);
+            p.drawChord(QRectF(-12, -16, 24, 30), 0, 180 * 16);
             p.setPen(Qt::NoPen);
             p.setBrush(khaki.darker(130));
-            p.drawRect(QRectF(-11, -3.5, 22, 2.5));
+            p.drawRect(QRectF(-12, -3.5, 24, 2.5));
             p.setBrush(khaki.lighter(115));
-            p.drawEllipse(QPointF(0, -14.5), 2.0, 1.2);
+            p.drawEllipse(QPointF(0, -15.5), 2.0, 1.2);
             break;
         }
         case HatStyle::Beanie:
@@ -7415,14 +7700,14 @@ void FluxRunner::paintHat(QPainter &p, HatStyle style, const QPointF &base, bool
             // ear flaps, then the knitted dome with its turn-up and pompom
             p.drawRoundedRect(QRectF(-11, -2, 5, 11), 2, 2);
             p.drawRoundedRect(QRectF(6, -2, 5, 11), 2, 2);
-            p.drawChord(QRectF(-11, -14, 22, 26), 0, 180 * 16);
+            p.drawChord(QRectF(-11.5, -15, 23, 28), 0, 180 * 16);
             p.setBrush(Qt::white);
             p.drawRoundedRect(QRectF(-11.5, -3.5, 23, 4), 1.5, 1.5);
             p.setPen(QPen(wool.darker(140), 0.8));
             for (int i = -3; i <= 3; ++i)
                 p.drawLine(QPointF(i * 2.8, -4), QPointF(i * 2.0, -12 + std::abs(i) * 0.9));
             outline(Qt::white);
-            p.drawEllipse(QPointF(0, -15), 3.2, 3.2);
+            p.drawEllipse(QPointF(0, -16), 3.2, 3.2);
             break;
         }
         case HatStyle::Tyrolean:
@@ -7448,15 +7733,15 @@ void FluxRunner::paintHat(QPainter &p, HatStyle style, const QPointF &base, bool
             brim.quadTo(-10, -2, -15, -5);
             p.drawPath(brim);
             QPainterPath crown;
-            crown.moveTo(-8, -1);
-            crown.quadTo(-9, -11, -3, -13);
-            crown.lineTo(3, -11);
-            crown.quadTo(9, -10, 8, -1);
+            crown.moveTo(-11, -1);
+            crown.quadTo(-11, -12, -3, -14);
+            crown.lineTo(3, -12);
+            crown.quadTo(11, -11, 11, -1);
             crown.closeSubpath();
             p.drawPath(crown);
             // the cord
             p.setPen(QPen(QColor(200, 60, 50), 1.6));
-            p.drawLine(QPointF(-8, -3), QPointF(8, -3));
+            p.drawLine(QPointF(-11, -3), QPointF(11, -3));
             break;
         }
         case HatStyle::Ranger:
@@ -7466,18 +7751,18 @@ void FluxRunner::paintHat(QPainter &p, HatStyle style, const QPointF &base, bool
             // a flat wide brim and the four-dented peak of a campaign hat
             p.drawRoundedRect(QRectF(-18, -1.5, 36, 3.5), 1.5, 1.5);
             QPainterPath crown;
-            crown.moveTo(-9, -1);
-            crown.lineTo(-4, -14);
-            crown.lineTo(0, -16);
-            crown.lineTo(4, -14);
-            crown.lineTo(9, -1);
+            crown.moveTo(-11, -1);
+            crown.lineTo(-9.5, -11);
+            crown.lineTo(0, -17);
+            crown.lineTo(9.5, -11);
+            crown.lineTo(11, -1);
             crown.closeSubpath();
             p.drawPath(crown);
             p.setPen(QPen(olive.darker(150), 0.8));
-            p.drawLine(QPointF(0, -16), QPointF(0, -6));
+            p.drawLine(QPointF(0, -17), QPointF(0, -6));
             p.setPen(Qt::NoPen);
             p.setBrush(QColor(110, 70, 35));
-            p.drawRect(QRectF(-8.5, -4, 17, 2.4));
+            p.drawRect(QRectF(-11, -4, 22, 2.4));
             break;
         }
         case HatStyle::Souwester:
@@ -7493,9 +7778,9 @@ void FluxRunner::paintHat(QPainter &p, HatStyle style, const QPointF &base, bool
             brim.quadTo(6, 1, 0, 2);
             brim.quadTo(-12, 2, -19, 6);
             p.drawPath(brim);
-            p.drawChord(QRectF(-10, -13, 20, 25), 0, 180 * 16);
+            p.drawChord(QRectF(-11.5, -14, 23, 28), 0, 180 * 16);
             p.setPen(QPen(oilskin.darker(150), 0.8));
-            p.drawLine(QPointF(0, -12), QPointF(0, -1));
+            p.drawLine(QPointF(0, -13), QPointF(0, -1));
             break;
         }
     }
@@ -7846,12 +8131,19 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     holdBar_(makeBar()),
     kinect_(new KinectSensor(this)),
     kinectMode_(false),
-    wasOnCard_(false)
+    wasOnCard_(false),
+    board_(QDir(ScoreBoard::dataDir(QStringLiteral("Flux Run"))).filePath(QStringLiteral("scores.json"))),
+    player_(new QComboBox),
+    runners_(new QButtonGroup(this)),
+    continue_(makeButton()),
+    scores_(new ScoreBox),
+    figure_(0)
 {
     connect(startButton_, &QPushButton::clicked, this, &FluxRunnerPanel::launch);
     connect(game_, &FluxRunner::levelCleared, this, &FluxRunnerPanel::showLevelSummary);
     connect(game_, &FluxRunner::runOver, this, &FluxRunnerPanel::showResult);
     connect(game_, &FluxRunner::abandoned, this, &FluxRunnerPanel::reset);
+    connect(game_, &FluxRunner::levelStarted, this, &FluxRunnerPanel::saveCheckpoint);
 
     auto rankFont = rank_->font();
     rankFont.setPointSize(rankFont.pointSize() + 5);
@@ -7864,6 +8156,47 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     connect(back, &QPushButton::clicked, this, &FluxRunnerPanel::reset);
     auto quit = makeButton(tr("Quit"));
     connect(quit, &QPushButton::clicked, this, &FluxRunnerPanel::quitRequested);
+
+    //> Who is playing: a name typed in, or picked from those who played
+    //> before (the most recent first), and which runner they run as.
+    board_.load();
+    player_->setEditable(true);
+    player_->setInsertPolicy(QComboBox::NoInsert);
+    player_->setMinimumContentsLength(ScoreBoard::MAX_NAME);
+    player_->addItems(board_.playerNames());
+    player_->lineEdit()->setMaxLength(ScoreBoard::MAX_NAME);
+    player_->lineEdit()->setPlaceholderText(tr("Type your name"));
+    connect(player_, &QComboBox::currentTextChanged, this, &FluxRunnerPanel::choosePlayer);
+    auto playerLabel = makeText(tr("Player:"));
+    playerLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+    auto playerRow = centredRow({ playerLabel, player_ });
+
+    const int portrait = 3 * fontMetrics().height();
+    QList<QWidget*> runnerRowWidgets;
+    auto runnerLabel = makeText(tr("Runner:"));
+    runnerLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+    runnerRowWidgets.append(runnerLabel);
+    for (int figure = 0; figure < FluxRunner::FIGURE_COUNT; ++figure)
+    {
+        auto button = new QPushButton;
+        button->setCheckable(true);
+        button->setProperty("runnerButton", true);
+        button->setIcon(QIcon(FluxRunner::figurePortrait(figure, 2.0)));
+        button->setIconSize(QSize(portrait, portrait));
+        button->setToolTip(tr("Run as runner %1").arg(figure + 1));
+        runners_->addButton(button, figure);
+        runnerButtons_.append(button);
+        runnerRowWidgets.append(button);
+    }
+    runnerButtons_.first()->setChecked(true);
+    connect(runners_, &QButtonGroup::idClicked, this, &FluxRunnerPanel::setFigure);
+    auto runnerRow = new QHBoxLayout;
+    runnerRow->addStretch(1);
+    for (QWidget* w : runnerRowWidgets)
+        runnerRow->addWidget(w);
+    runnerRow->addStretch(1);
+
+    connect(continue_, &QPushButton::clicked, this, &FluxRunnerPanel::resume);
 
     //> The controls are chosen here, before a run: the keyboard, or the
     //> Kinect when its runtime is installed. Nothing is saved; every start
@@ -7899,18 +8232,25 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     resultLayout->addLayout(centredRow({ next_, again_, back }));
 
     //> The menu is a column in the middle of the screen, as wide as about
-    //> 45 lines of text are high, so it grows with the font.
+    //> 70 lines of text are high, so it grows with the font; How to play and
+    //> the Top 10 sit side by side in it.
     auto column = new QWidget;
-    column->setMaximumWidth(45 * fontMetrics().height());
+    column->setMaximumWidth(70 * fontMetrics().height());
     column->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     auto columnLayout = new QVBoxLayout(column);
     columnLayout->setContentsMargins(0, 0, 0, 0);
     columnLayout->setSpacing(16);
     columnLayout->addWidget(makeTitle(QStringLiteral("Super Flux Run")));
     columnLayout->addWidget(intro_);
+    columnLayout->addLayout(playerRow);
+    columnLayout->addLayout(runnerRow);
     columnLayout->addLayout(modeRow);
-    columnLayout->addWidget(controls_);
-    columnLayout->addLayout(centredRow({ startButton_, quit }));
+    auto boxes = new QHBoxLayout;
+    boxes->setSpacing(fontMetrics().height());
+    boxes->addWidget(controls_, 3);
+    boxes->addWidget(scores_, 2, Qt::AlignTop);
+    columnLayout->addLayout(boxes);
+    columnLayout->addLayout(centredRow({ startButton_, continue_, quit }));
     columnLayout->addWidget(kinectStatus_);
     columnLayout->addWidget(holdBar_);
     columnLayout->addWidget(bar_);
@@ -7951,13 +8291,17 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
 
     setKinectMode(false);
     reset();
+    // the last one to play, ready to go again
+    if (player_->count() > 0)
+        player_->setCurrentIndex(0);
+    choosePlayer(player_->currentText());
 }
 
 bool FluxRunnerPanel::atIntro() const
 {
     // isHidden, not isVisible: this is also asked before the window is shown
     return stack_->currentWidget() == menu_ && !startButton_->isHidden()
-        && startButton_->isEnabled();
+        && result_->isHidden() && bar_->isHidden();
 }
 
 void FluxRunnerPanel::useKinect()
@@ -7991,9 +8335,10 @@ void FluxRunnerPanel::reset()
     intro_->setText(pickFresh(introLines()));
     intro_->setVisible(true);
     controls_->setVisible(true);
-    startButton_->setEnabled(true);
     startButton_->setVisible(true);
     setModeEnabled(true);
+    scores_->setEntries(board_.top(10));
+    choosePlayer(player_->currentText());
     body_.resetHold();
     updateKinectStatus();
     // Space or Enter starts the run; once shown, as a hidden button takes no focus
@@ -8002,7 +8347,21 @@ void FluxRunnerPanel::reset()
 
 void FluxRunnerPanel::launch()
 {
+    const QString name = playerName();
+    if (name.isEmpty())
+        return;
+    // a new run: its entry comes with the first level's end
+    board_.touch(name).data[QStringLiteral("figure")] = figure_;
+    board_.save();
+    runId_.clear();
+    startLoading(sample(loadingSteps(), 4), 450, [this]() { play(); });
+}
+
+// the loading bar, then on: the menu's choices are fixed meanwhile
+void FluxRunnerPanel::startLoading(const QStringList &steps, int stepMs, std::function<void()> then)
+{
     startButton_->setEnabled(false);
+    continue_->setVisible(false);
     setModeEnabled(false);
     // the instructions are for the intro; the loading and the summaries take their place
     controls_->setVisible(false);
@@ -8010,10 +8369,7 @@ void FluxRunnerPanel::launch()
     menu_->setFocus(Qt::OtherFocusReason);
     bar_->setVisible(true);
     status_->setVisible(true);
-    loading_->run(bar_, status_, sample(loadingSteps(), 4), 450, [this]()
-    {
-        play();
-    });
+    loading_->run(bar_, status_, steps, stepMs, std::move(then));
 }
 
 void FluxRunnerPanel::play()
@@ -8023,10 +8379,12 @@ void FluxRunnerPanel::play()
     bar_->setVisible(false);
     status_->setVisible(false);
     result_->setVisible(false);
+    continue_->setVisible(false);
     showGame();
     GameAudio::instance().startMusic();
-    // a coin flip for who runs this time, kept for every level of the run
-    game_->startRun(between(0, 1));
+    // a new run, with its own entry on the board
+    runId_.clear();
+    game_->startRun(figure_);
 }
 
 void FluxRunnerPanel::continueRun()
@@ -8066,6 +8424,8 @@ void FluxRunnerPanel::showLevelSummary(const FluxRunner::Result &result)
     if (result.flawless)
         tag += QLatin1Char(' ') + fillRunTemplate(pickFresh(flawlessTemplates()), result, true);
     tag_->setText(QStringLiteral("<i>%1</i>").arg(tag.toHtmlEscaped()));
+    recordRun(result);
+    stats_->setText(stats_->text() + QStringLiteral("<br>") + rankLine());
 
     next_->setVisible(true);
     again_->setVisible(false);
@@ -8093,6 +8453,8 @@ void FluxRunnerPanel::showResult(const FluxRunner::Result &result)
                                  .arg(result.runDefeated).arg(result.runGaps)
                                  .arg(minutes(result.runSeconds))));
     tag_->setText(QStringLiteral("<i>%1</i>").arg(pickFresh(resultTags()).toHtmlEscaped()));
+    recordRun(result);
+    stats_->setText(stats_->text() + QStringLiteral("<br>") + rankLine());
 
     next_->setVisible(false);
     again_->setVisible(true);
@@ -8110,7 +8472,10 @@ void FluxRunnerPanel::showResult(const FluxRunner::Result &result)
 void FluxRunnerPanel::confirm()
 {
     if (atIntro())
-        launch();
+    {
+        if (!playerName().isEmpty())
+            launch();
+    }
     else if (!result_->isHidden())
         next_->isHidden() ? play() : continueRun();
 }
@@ -8177,6 +8542,9 @@ void FluxRunnerPanel::setKinectMode(bool on)
 void FluxRunnerPanel::setModeEnabled(bool enabled)
 {
     keyboardButton_->setEnabled(enabled);
+    player_->setEnabled(enabled);
+    for (QPushButton* button : std::as_const(runnerButtons_))
+        button->setEnabled(enabled);
     kinectButton_->setEnabled(enabled && KinectSensor::runtimeAvailable());
 }
 
@@ -8270,6 +8638,10 @@ void FluxRunnerPanel::updateKinectStatus()
                 {
                     text = tr("Kinect: step back until your feet are in view");
                 }
+                else if (atIntro() && playerName().isEmpty())
+                {
+                    text = tr("Kinect: type your name first, then raise both hands");
+                }
                 else if (atIntro())
                 {
                     text = tr("Kinect: raise both hands to start the run");
@@ -8295,4 +8667,133 @@ void FluxRunnerPanel::updateKinectStatus()
     holdBar_->setVisible(holding && !text.isEmpty());
     if (holding)
         holdBar_->setValue(qRound(100 * body_.holdProgress()));
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// the players and the scoreboard
+
+QString FluxRunnerPanel::playerName() const
+{
+    return ScoreBoard::normalise(player_->currentText());
+}
+
+// a name typed or picked: that player's runner, and their run to carry on
+void FluxRunnerPanel::choosePlayer(const QString &name)
+{
+    const ScoreBoard::Player* known = board_.player(name);
+    if (known && known->data.contains(QStringLiteral("figure")))
+        setFigure(known->data.value(QStringLiteral("figure")).toInt());
+
+    const QJsonObject run = known ? known->data.value(QStringLiteral("resume")).toObject()
+                                  : QJsonObject();
+    const bool canResume = !run.isEmpty() && atIntro();
+    if (canResume)
+        continue_->setText(tr("Continue from level %1 (score %2)")
+                               .arg(run.value(QStringLiteral("level")).toInt())
+                               .arg(run.value(QStringLiteral("score")).toInt()));
+    continue_->setVisible(canResume);
+    startButton_->setEnabled(!ScoreBoard::normalise(name).isEmpty());
+    continue_->setEnabled(startButton_->isEnabled());
+    updateKinectStatus();
+}
+
+void FluxRunnerPanel::setFigure(int figure)
+{
+    figure_ = std::clamp(figure, 0, FluxRunner::FIGURE_COUNT - 1);
+    if (QAbstractButton* button = runners_->button(figure_))
+        button->setChecked(true);
+}
+
+// carry on a run from where the player last got to: that level, three lives
+void FluxRunnerPanel::resume()
+{
+    const QString name = playerName();
+    const ScoreBoard::Player* known = board_.player(name);
+    if (name.isEmpty() || !known)
+        return;
+    const QJsonObject run = known->data.value(QStringLiteral("resume")).toObject();
+    if (run.isEmpty())
+        return;
+
+    FluxRunner::RunCheckpoint cp;
+    cp.level = run.value(QStringLiteral("level")).toInt(1);
+    cp.score = run.value(QStringLiteral("score")).toInt();
+    cp.levelsCleared = run.value(QStringLiteral("levelsCleared")).toInt();
+    cp.runCoins = run.value(QStringLiteral("runCoins")).toInt();
+    cp.runTotalCoins = run.value(QStringLiteral("runTotalCoins")).toInt();
+    cp.runDefeated = run.value(QStringLiteral("runDefeated")).toInt();
+    cp.runGaps = run.value(QStringLiteral("runGaps")).toInt();
+    cp.runLivesLost = run.value(QStringLiteral("runLivesLost")).toInt();
+    cp.runSeconds = run.value(QStringLiteral("runSeconds")).toDouble();
+    cp.qualitySum = run.value(QStringLiteral("qualitySum")).toDouble();
+    cp.qualityWeight = run.value(QStringLiteral("qualityWeight")).toDouble();
+    cp.firstSite = run.value(QStringLiteral("firstSite")).toString();
+    cp.figure = run.value(QStringLiteral("figure")).toInt(figure_);
+    runId_ = run.value(QStringLiteral("runId")).toString();
+    setFigure(cp.figure);
+    board_.touch(name);
+    board_.save();
+
+    startLoading(sample(nextLevelLines(), 2), 300, [this, cp]()
+    {
+        startButton_->setVisible(false);
+        bar_->setVisible(false);
+        status_->setVisible(false);
+        showGame();
+        GameAudio::instance().startMusic();
+        game_->resumeRun(cp);
+    });
+}
+
+// each level's start, kept with the player, so the run can be carried on
+void FluxRunnerPanel::saveCheckpoint()
+{
+    const QString name = playerName();
+    if (name.isEmpty())
+        return;
+    const FluxRunner::RunCheckpoint cp = game_->checkpoint();
+    board_.touch(name).data[QStringLiteral("resume")] = QJsonObject {
+        { QStringLiteral("level"), cp.level },
+        { QStringLiteral("score"), cp.score },
+        { QStringLiteral("levelsCleared"), cp.levelsCleared },
+        { QStringLiteral("runCoins"), cp.runCoins },
+        { QStringLiteral("runTotalCoins"), cp.runTotalCoins },
+        { QStringLiteral("runDefeated"), cp.runDefeated },
+        { QStringLiteral("runGaps"), cp.runGaps },
+        { QStringLiteral("runLivesLost"), cp.runLivesLost },
+        { QStringLiteral("runSeconds"), cp.runSeconds },
+        { QStringLiteral("qualitySum"), cp.qualitySum },
+        { QStringLiteral("qualityWeight"), cp.qualityWeight },
+        { QStringLiteral("firstSite"), cp.firstSite },
+        { QStringLiteral("figure"), cp.figure },
+        { QStringLiteral("runId"), runId_ }
+    };
+    board_.save();
+}
+
+// the run's score on the board: a new entry, or its own raised
+void FluxRunnerPanel::recordRun(const FluxRunner::Result &result)
+{
+    const QString name = playerName();
+    if (name.isEmpty())
+        return;
+    const QString detail = tr("level %1").arg(result.level);
+    if (runId_.isEmpty() || !board_.update(runId_, result.score, detail))
+        runId_ = board_.add(name, result.score, detail);
+    // the checkpoint learns which entry it belongs to
+    ScoreBoard::Player& player = board_.touch(name);
+    QJsonObject run = player.data.value(QStringLiteral("resume")).toObject();
+    if (!run.isEmpty())
+    {
+        run[QStringLiteral("runId")] = runId_;
+        player.data[QStringLiteral("resume")] = run;
+    }
+    board_.save();
+    scores_->setEntries(board_.top(10), runId_);
+}
+
+QString FluxRunnerPanel::rankLine() const
+{
+    const int rank = board_.rank(runId_);
+    return rank > 0 ? tr("<b>On the board: #%1.</b>").arg(rank) : QString();
 }

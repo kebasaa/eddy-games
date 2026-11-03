@@ -86,3 +86,24 @@ QLabel#howToFooter {
 QScrollArea, QScrollArea > QWidget > QWidget {
     background: transparent;
 }
+
+/* the runners to choose from: the chosen one framed in amber */
+QPushButton[runnerButton="true"] {
+    background-color: rgba(255, 255, 255, 8);
+    border: 2px solid #3a3f48;
+    border-radius: 6px;
+    padding: 0.2em;
+}
+
+QPushButton[runnerButton="true"]:hover {
+    border-color: #6a7280;
+}
+
+QPushButton[runnerButton="true"]:checked {
+    background-color: rgba(245, 185, 49, 40);
+    border-color: #f5b931;
+}
+
+QPushButton[runnerButton="true"]:disabled {
+    border-color: #2a2d33;
+}

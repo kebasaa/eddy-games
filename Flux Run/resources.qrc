@@ -5,6 +5,7 @@
     <qresource prefix="/icons">
         <file alias="figure">img/figure.png</file>
         <file alias="figure2">img/figure2_strip.png</file>
+        <file alias="figure3">img/figure3.png</file>
         <file alias="rover">img/ethz_rover.png</file>
     </qresource>
 </RCC>

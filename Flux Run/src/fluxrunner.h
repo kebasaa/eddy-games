@@ -30,12 +30,17 @@
 #include <QPointF>
 #include <QWidget>
 
+#include <functional>
+
 #include "kinectbody.h"
 #include "kinectsensor.h"
+#include "scoreboard.h"
 
 class FakeLoading;
 class HowToBox;
 class QButtonGroup;
+class QComboBox;
+class ScoreBox;
 class QLabel;
 class QProgressBar;
 class QPushButton;
@@ -90,12 +95,40 @@ public:
     /// what the player can do, from the keyboard or the Kinect
     enum class Control { Left, Right, Jump, Down, Fire, Pause };
 
+    /// a run as it stood at the start of a level: enough to carry on from
+    /// there later, with three fresh lives
+    struct RunCheckpoint
+    {
+        int level = 1;
+        int score = 0;
+        int levelsCleared = 0;
+        int runCoins = 0;
+        int runTotalCoins = 0;
+        int runDefeated = 0;
+        int runGaps = 0;
+        int runLivesLost = 0;
+        qreal runSeconds = 0.0;
+        qreal qualitySum = 0.0;
+        qreal qualityWeight = 0.0;
+        QString firstSite;
+        int figure = 0;
+    };
+
     explicit FluxRunner(QWidget* parent = nullptr);
 
-    /// a new run: three lives, no score, one of the two figures, level 1
+    /// how many runners there are to choose from
+    static const int FIGURE_COUNT = 3;
+    /// a runner's picture, standing, for choosing between them
+    static QPixmap figurePortrait(int figure, qreal dpr);
+
+    /// a new run: three lives, no score, one of the figures, level 1
     void startRun(int figure);
     /// the next, harder level of the same run
     void nextLevel();
+    /// a run carried on from a checkpoint: that level, three lives
+    void resumeRun(const RunCheckpoint& checkpoint);
+    /// the start of the level being played
+    RunCheckpoint checkpoint() const { return checkpoint_; }
     void stop();
     bool isPaused() const;
     bool isRunning() const;
@@ -123,6 +156,8 @@ signals:
     void runOver(const FluxRunner::Result& result);
     /// the player gave up a paused run
     void abandoned();
+    /// a level has been set up; checkpoint() is its start
+    void levelStarted();
 
 protected:
     bool event(QEvent* event) override;
@@ -441,8 +476,10 @@ private:
     void paintHud(QPainter& p) const;
     void paintOverlay(QPainter& p) const;
     int playerFrame() const;
+    void paintHeadgear(QPainter& p, const QPointF& feet, int frame, bool left) const;
     HatStyle siteHat() const;
-    static void paintHat(QPainter& p, HatStyle style, const QPointF& base, bool left);
+    static void paintHat(QPainter& p, HatStyle style, const QPointF& base, bool left,
+                         qreal scale = 1.0);
 
     State state_;
     QTimer* timer_;
@@ -564,6 +601,7 @@ private:
     qreal qualitySum_;
     qreal qualityWeight_;
     QString firstSite_;
+    RunCheckpoint checkpoint_;
 };
 
 /// The panel around the game, in two pages: a menu with the intro and its
@@ -594,6 +632,16 @@ private:
     void showGame();
     void showMenu();
     void confirm();
+    void startLoading(const QStringList& steps, int stepMs, std::function<void()> then);
+
+    // the players, their runners and the scoreboard
+    QString playerName() const;
+    void choosePlayer(const QString& name);
+    void setFigure(int figure);
+    void resume();
+    void saveCheckpoint();
+    void recordRun(const FluxRunner::Result& result);
+    QString rankLine() const;
 
     /// the "How to play" box, for the keyboard or the Kinect
     void showHowTo(bool kinect);
@@ -628,6 +676,15 @@ private:
     KinectBody body_;
     bool kinectMode_;
     bool wasOnCard_;
+
+    ScoreBoard board_;
+    QComboBox* player_;
+    QButtonGroup* runners_;
+    QList<QPushButton*> runnerButtons_;
+    QPushButton* continue_;
+    ScoreBox* scores_;
+    QString runId_;     // this run's entry on the board, once it has one
+    int figure_;
 };
 
 #endif // FLUXRUNNER_H

@@ -25,6 +25,10 @@ qt_add_executable(FluxRun WIN32
     src/miniaudio_impl.c
     src/howtobox.cpp
     src/howtobox.h
+    src/scorebox.cpp
+    src/scorebox.h
+    src/scoreboard.cpp
+    src/scoreboard.h
     src/eastereggwidgets.cpp
     src/eastereggwidgets.h
     src/kinectbody.cpp
@@ -64,6 +68,11 @@ if(BUILD_TESTING)
     target_link_libraries(tst_kinectbody PRIVATE Qt6::Gui Qt6::Test)
     add_test(NAME tst_kinectbody COMMAND tst_kinectbody)
 
+    qt_add_executable(tst_scoreboard tests/tst_scoreboard.cpp src/scoreboard.cpp)
+    target_include_directories(tst_scoreboard PRIVATE src)
+    target_link_libraries(tst_scoreboard PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME tst_scoreboard COMMAND tst_scoreboard)
+
     # the level tests need the game itself, though no window
     qt_add_executable(tst_levels
         tests/tst_levels.cpp
@@ -71,6 +80,8 @@ if(BUILD_TESTING)
         src/eastereggwidgets.cpp
         src/gameaudio.cpp
         src/howtobox.cpp
+        src/scorebox.cpp
+        src/scoreboard.cpp
         src/kinectbody.cpp
         src/kinectsensor.cpp
         src/kinectskeleton.cpp
