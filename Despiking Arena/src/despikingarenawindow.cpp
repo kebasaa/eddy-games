@@ -40,6 +40,7 @@
 
 #include "despikearena.h"
 #include "eastereggwidgets.h"
+#include "gameaudio.h"
 #include "howtobox.h"
 
 using namespace EggUi;
@@ -874,6 +875,11 @@ DespikingArenaWindow::DespikingArenaWindow(QWidget *parent) :
     connect(quitKey, &QShortcut::activated, this, &QWidget::close);
     auto esc = new QShortcut(QKeySequence(Qt::Key_Escape), this);
     connect(esc, &QShortcut::activated, this, &DespikingArenaWindow::escape);
+    auto mute = new QShortcut(QKeySequence(Qt::Key_M), this);
+    connect(mute, &QShortcut::activated, this, []()
+    {
+        GameAudio::instance().setMuted(!GameAudio::instance().muted());
+    });
 
     setKinectMode(false);
     reset();
@@ -915,6 +921,7 @@ void DespikingArenaWindow::startGame()
     result_->setVisible(false);
     stack_->setCurrentWidget(arena_);
     arena_->start();
+    GameAudio::instance().startMusic();
 }
 
 void DespikingArenaWindow::showGameResult(int score, int despiked, int escaped, int validRemoved,
@@ -936,6 +943,7 @@ void DespikingArenaWindow::showGameResult(int score, int despiked, int escaped, 
         pickFresh(doomSentences()).toHtmlEscaped()));
 
     stack_->setCurrentWidget(menu_);
+    GameAudio::instance().stopMusic();
     result_->setVisible(true);
     setControlsEnabled(true);
     arena_->setAim(std::nullopt);
@@ -949,6 +957,7 @@ void DespikingArenaWindow::reset()
 {
     loading_->stop();
     arena_->stop();
+    GameAudio::instance().stopMusic();
     stack_->setCurrentWidget(menu_);
     result_->setVisible(false);
     bar_->setVisible(false);
@@ -1008,7 +1017,7 @@ void DespikingArenaWindow::showHowTo(bool kinect)
             { tr("Grab supplies"), tr("Click them as they drift past below the line.") },
             { tr("Fire the BFG 42"), tr("Right-click once its gauge is full.") },
             spare
-        }, tr("Esc gives up a round · F11 window or full screen · Ctrl+Q quits"));
+        }, tr("Esc gives up a round · M mutes the sound · F11 window or full screen · Ctrl+Q quits"));
         return;
     }
     controlsText_->setContent(tr("How to play with the Kinect"), goal, {
@@ -1022,7 +1031,7 @@ void DespikingArenaWindow::showHowTo(bool kinect)
              "shooting.") },
         { tr("Fire the BFG 42"), tr("Raise both hands above your head once its gauge is full.") },
         spare
-    }, tr("Esc gives up a round · F11 window or full screen · Ctrl+Q quits"));
+    }, tr("Esc gives up a round · M mutes the sound · F11 window or full screen · Ctrl+Q quits"));
 }
 
 void DespikingArenaWindow::setKinectMode(bool on)

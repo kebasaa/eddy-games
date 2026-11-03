@@ -19,14 +19,17 @@
 ****************************************************************************/
 
 #include <QApplication>
+#include <QDir>
 #include <QFile>
 #include <QPalette>
 #include <QScreen>
 #include <QStyleFactory>
 
 #include <algorithm>
+#include <cstdio>
 
 #include "despikingarenawindow.h"
+#include "gameaudio.h"
 
 namespace {
 
@@ -71,6 +74,22 @@ int main(int argc, char *argv[])
     QApplication::setPalette(darkPalette());
     scaleFont(app);
 
+    // the music and the effects, from the assets folder beside the exe
+    GameAudio& audio = GameAudio::instance();
+    audio.init(QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("assets")));
+
+    // --audio-check: load every sound, report what failed and quit
+    if (QCoreApplication::arguments().contains(QStringLiteral("--audio-check")))
+    {
+        const QStringList problems = audio.check();
+        for (const QString& problem : problems)
+            std::fprintf(stdout, "%s\n", qPrintable(problem));
+        std::fprintf(stdout, "audio check: %s\n", problems.isEmpty() ? "ok" : "problems found");
+        std::fflush(stdout);
+        audio.shutdown();
+        return problems.isEmpty() ? 0 : 1;
+    }
+
     QFile style(QStringLiteral(":/style.qss"));
     if (style.open(QIODevice::ReadOnly | QIODevice::Text))
         app.setStyleSheet(QString::fromUtf8(style.readAll()));
@@ -80,5 +99,7 @@ int main(int argc, char *argv[])
     if (QCoreApplication::arguments().contains(QStringLiteral("--kinect")))
         window.useKinect();
     window.showFullScreen();
-    return app.exec();
+    const int code = app.exec();
+    audio.shutdown();
+    return code;
 }

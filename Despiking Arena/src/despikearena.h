@@ -239,6 +239,8 @@ private:
     int gapsLost_;
 
     bool mouseEnabled_ = true;
+    int streak_ = 0;            // quick kills in a row, for the chime's pitch
+    qreal lastKill_ = -1e9;     // round time of the last single kill
     std::optional<QPointF> kinectAim_;
 };
 

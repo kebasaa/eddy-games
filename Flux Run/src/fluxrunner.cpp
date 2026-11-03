@@ -24,6 +24,7 @@
 #include "fluxrunner.h"
 
 #include "eastereggwidgets.h"
+#include "gameaudio.h"
 #include "howtobox.h"
 
 #include <QButtonGroup>
@@ -4017,6 +4018,11 @@ bool isGameKey(int key)
     }
 }
 
+void sound(const char* name)
+{
+    GameAudio::instance().play(QString::fromLatin1(name));
+}
+
 // the control a game key stands for; only asked of game keys
 FluxRunner::Control keyControl(int key)
 {
@@ -4284,6 +4290,7 @@ void FluxRunner::step(qreal dt)
     {
         checkpointTaken_ = true;
         respawnColumn_ = checkpointColumn_;
+        sound("checkpoint");
         addPop(QPointF(checkpointColumn_ * BAR_W + BAR_W / 2,
                        groundTop(checkpointColumn_ * BAR_W + BAR_W / 2) - 70.0),
                pickFresh(checkpointPops()), COIN_GREEN);
@@ -4355,6 +4362,7 @@ void FluxRunner::step(qreal dt)
         // the deadline costs a life rather than the run, as in the original
         deadline_ = 0.0;
         diedOfDeadline_ = true;
+        sound("deadline");
         die(false);
     }
 }
@@ -4525,6 +4533,7 @@ void FluxRunner::updatePlayer(qreal dt)
         vy = -JUMP_V;
         b.grounded = false;
         jumpBuffer_ = 0.0;
+        sound("jump");
         coyote_ = 0.0;
         crouching_ = false;
         b.height = PLAYER_HEIGHT;
@@ -4575,6 +4584,7 @@ void FluxRunner::updatePlayer(qreal dt)
             addPop(centre, pickFresh(eddyPops()), ICE);
         }
         eddy.cooldown = 0.6;
+        sound("eddy");
     }
 
     // the gust carries whatever is in the zone, on top of its own speed
@@ -4858,14 +4868,17 @@ void FluxRunner::updatePickups(qreal dt)
                 if (power_ == Power::Small)
                     power_ = Power::Hat;
                 addPop(where, pickFresh(hatPops()), HAT_YELLOW);
+                sound("hat_on");
                 break;
             case Item::Filter:
                 power_ = Power::Filter;
                 addPop(where, pickFresh(filterPops()), FILTER_ORANGE);
+                sound("filter_on");
                 break;
             case Item::Coffee:
                 coffee_ = COFFEE_S;
                 addPop(where, pickFresh(coffeePops()), AMBER);
+                sound("coffee");
                 break;
             case Item::Coin:
                 break;
@@ -4936,6 +4949,7 @@ void FluxRunner::gainCoin(const QPointF &where)
 {
     ++coinCount_;
     score_ += points(COIN_POINTS);
+    sound("coin");
     // counted over the whole run; no line for every one, that would be noise
     const int total = runCoins_ + coinCount_;
     if (total % 100 == 0)
@@ -5026,6 +5040,7 @@ void FluxRunner::defeat(Foe &foe, int value, const QString &text)
 {
     foe.defeated = true;
     foe.squash = foe.kind == FoeKind::Reviewer ? 0.4 : 0.0;
+    sound("stomp");
     ++defeated_;
     const int scored = points(value);
     score_ += scored;
@@ -5038,6 +5053,7 @@ void FluxRunner::bumpBlock(int index)
 {
     Block& block = blocks_[index];
     block.bump = 6.0;
+    sound("bump");
     if (block.used)
         return;
 
@@ -5058,6 +5074,7 @@ void FluxRunner::bumpBlock(int index)
     pickups_.append({ item, { QPointF(top.x(), top.y() + 18.0), QPointF(), 9.0, 18.0, true },
                       0.0, 1 });
     block.used = true;
+    sound("item_appears");
 }
 
 void FluxRunner::fire()
@@ -5073,6 +5090,7 @@ void FluxRunner::fire()
     shots_.append({ { start, QPointF(dir * SHOT_SPEED + 0.5 * player_.vel.x(), 0.0),
                       4.0, 8.0, false }, 0.0 });
     fireCooldown_ = 0.25;
+    sound("throw");
 }
 
 void FluxRunner::hurt(const QString &why)
@@ -5083,6 +5101,7 @@ void FluxRunner::hurt(const QString &why)
     {
         power_ = Power::Small;
         invulnerable_ = HURT_INVULNERABLE_S;
+        sound("hurt");
         addPop(QPointF(player_.feet.x(), player_.feet.y() - 70.0),
                why.isEmpty() ? pickFresh(hurtPops()) : why, DANGER);
         return;
@@ -5094,6 +5113,9 @@ void FluxRunner::die(bool pit)
 {
     diedInPit_ = pit;
     state_ = State::Dying;
+    // the deadline has its own alarm
+    if (!diedOfDeadline_)
+        sound("die");
     stateTime_ = 0.0;
     player_.vel = QPointF();
     shots_.clear();
@@ -5149,6 +5171,7 @@ void FluxRunner::enterTube(int index)
 {
     tubeIndex_ = index;
     clearStage_ = 0;
+    sound("tube");
     stateTime_ = 0.0;
     state_ = State::Piping;
     player_.vel = QPointF();
@@ -5167,6 +5190,7 @@ void FluxRunner::reachTower()
     score_ += bonus;
     addPop(QPointF(towerColumn_ * BAR_W + BAR_W / 2, player_.feet.y() - 20.0),
            QStringLiteral("+%1").arg(bonus), AMBER);
+    sound("level_clear");
 
     state_ = State::Cleared;
     clearStage_ = 0;
@@ -5199,6 +5223,11 @@ void FluxRunner::finishLevel(bool cleared)
     state_ = State::Over;
     stateTime_ = 0.0;
     held_ = 0;
+    if (!cleared)
+    {
+        GameAudio::instance().stopMusic();
+        sound("game_over");
+    }
 }
 
 void FluxRunner::togglePause()
@@ -5208,10 +5237,13 @@ void FluxRunner::togglePause()
         state_ = State::Paused;
         pauseLine_ = pickFresh(pauseLines());
         held_ = 0;
+        sound("pause");
+        GameAudio::instance().pauseMusic();
     }
     else if (state_ == State::Paused)
     {
         state_ = State::Running;
+        GameAudio::instance().resumeMusic();
         accumulator_ = 0.0;
         clock_.restart();
     }
@@ -7452,6 +7484,7 @@ void FluxRunnerPanel::reset()
 {
     loading_->stop();
     game_->stop();
+    GameAudio::instance().stopMusic();
     showMenu();
     result_->setVisible(false);
     bar_->setVisible(false);
@@ -7493,6 +7526,7 @@ void FluxRunnerPanel::play()
     status_->setVisible(false);
     result_->setVisible(false);
     showGame();
+    GameAudio::instance().startMusic();
     // a coin flip for who runs this time, kept for every level of the run
     game_->startRun(between(0, 1));
 }
@@ -7509,6 +7543,7 @@ void FluxRunnerPanel::continueRun()
         bar_->setVisible(false);
         status_->setVisible(false);
         showGame();
+        GameAudio::instance().startMusic();
         game_->nextLevel();
     });
 }
@@ -7537,6 +7572,7 @@ void FluxRunnerPanel::showLevelSummary(const FluxRunner::Result &result)
     next_->setVisible(true);
     again_->setVisible(false);
     showMenu();
+    GameAudio::instance().stopMusic();
     result_->setVisible(true);
     setModeEnabled(true);
     body_.resetHold();
@@ -7563,6 +7599,7 @@ void FluxRunnerPanel::showResult(const FluxRunner::Result &result)
     next_->setVisible(false);
     again_->setVisible(true);
     showMenu();
+    GameAudio::instance().stopMusic();
     result_->setVisible(true);
     setModeEnabled(true);
     body_.resetHold();
@@ -7601,7 +7638,7 @@ void FluxRunnerPanel::showHowTo(bool kinect)
             loggers,
             { tr("Throw the filter"), tr("X or Shift, once you have a filter.") },
             { tr("Pause"), tr("P or Esc. While paused, Q gives up the run.") }
-        }, tr("F11 window or full screen · Ctrl+Q quits"));
+        }, tr("M mutes the sound · F11 window or full screen · Ctrl+Q quits"));
         return;
     }
     controls_->setContent(tr("How to play with the Kinect"), goal, {
@@ -7618,7 +7655,7 @@ void FluxRunnerPanel::showHowTo(bool kinect)
         loggers,
         { tr("Throw the filter"), tr("Throw overarm towards the screen, once you have a filter.") },
         { tr("Pause, carry on"), tr("Hold both hands above your head for a second.") }
-    }, tr("Esc pauses, and Q then gives up the run · F11 window or full screen · Ctrl+Q quits"));
+    }, tr("Esc pauses, and Q then gives up the run · M mutes the sound · F11 window or full screen · Ctrl+Q quits"));
 }
 
 void FluxRunnerPanel::setKinectMode(bool on)

@@ -1,0 +1,11 @@
+Music
+-----
+"Grassland theme" is copyright Suno AI. It is not covered by the GNU General
+Public License that applies to the rest of this game; its use is subject to
+Suno's terms.
+
+Sound effects
+-------------
+The files in sfx/ are made by tools/make_sfx.py in the eddy-games repository
+and, like the rest of the game, are licensed under the GNU General Public
+License, version 3.

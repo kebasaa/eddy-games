@@ -30,6 +30,7 @@
 #include <utility>
 
 #include "fluxrunner.h"
+#include "gameaudio.h"
 
 namespace {
 
@@ -109,6 +110,11 @@ FluxRunWindow::FluxRunWindow(QWidget *parent) :
     connect(quit, &QShortcut::activated, this, &QWidget::close);
     auto esc = new QShortcut(QKeySequence(Qt::Key_Escape), this);
     connect(esc, &QShortcut::activated, this, &FluxRunWindow::escape);
+    auto mute = new QShortcut(QKeySequence(Qt::Key_M), this);
+    connect(mute, &QShortcut::activated, this, []()
+    {
+        GameAudio::instance().setMuted(!GameAudio::instance().muted());
+    });
 }
 
 QIcon FluxRunWindow::appIcon()

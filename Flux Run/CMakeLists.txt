@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(FluxRun VERSION 1.0 LANGUAGES CXX)
+project(FluxRun VERSION 1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -20,6 +20,9 @@ qt_add_executable(FluxRun WIN32
     src/fluxrunwindow.h
     src/fluxrunner.cpp
     src/fluxrunner.h
+    src/gameaudio.cpp
+    src/gameaudio.h
+    src/miniaudio_impl.c
     src/howtobox.cpp
     src/howtobox.h
     src/eastereggwidgets.cpp
@@ -34,6 +37,17 @@ qt_add_executable(FluxRun WIN32
 )
 
 target_link_libraries(FluxRun PRIVATE Qt6::Widgets)
+
+# sound through miniaudio (third_party/miniaudio, public domain or MIT-0):
+# playback and decoding only, the same options for every file
+target_include_directories(FluxRun PRIVATE third_party/miniaudio)
+target_compile_definitions(FluxRun PRIVATE MA_NO_ENCODING MA_NO_FLAC)
+set_source_files_properties(src/miniaudio_impl.c PROPERTIES COMPILE_OPTIONS "-w")
+
+# the music and the effects sit beside the exe, as in the portable folder
+add_custom_command(TARGET FluxRun POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:FluxRun>/assets")
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(FluxRun PRIVATE -Wall -Wextra)

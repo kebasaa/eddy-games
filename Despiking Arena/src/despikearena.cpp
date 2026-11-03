@@ -24,6 +24,7 @@
 #include "despikearena.h"
 
 #include "eastereggwidgets.h"
+#include "gameaudio.h"
 
 #include <QFontDatabase>
 #include <QMouseEvent>
@@ -36,6 +37,15 @@
 #include <cmath>
 
 namespace {
+
+void sound(const char* name, float pitch = 1.0f)
+{
+    GameAudio::instance().play(QString::fromLatin1(name), pitch);
+}
+
+// kills this close together make a streak, and the chime climbs with it
+const qreal STREAK_S = 1.2;
+const int STREAK_STEPS = 8;
 
 const int TICK_MS = 30;
 const int HUD_HEIGHT = 32;
@@ -665,6 +675,9 @@ void DespikeArena::start()
     pops_.clear();
 
     state_ = State::Countdown;
+    streak_ = 0;
+    lastKill_ = -1e9;
+    sound("countdown");
     clock_.start();
     timer_->start();
     update();
@@ -743,9 +756,17 @@ void DespikeArena::tick()
 
     if (state_ == State::Countdown)
     {
+        const int before = static_cast<int>(std::ceil(countdown_));
         countdown_ -= dt;
         if (countdown_ <= 0.0)
+        {
             state_ = State::Running;
+            sound("go");
+        }
+        else if (static_cast<int>(std::ceil(countdown_)) != before)
+        {
+            sound("countdown");
+        }
         update();
         return;
     }
@@ -935,6 +956,7 @@ void DespikeArena::age(qreal dt)
             const bool rimed = spike.kind == Spike::Kind::Rimed;
             spikes_.removeAt(i);
             ++escaped_;
+            sound("escape");
             hurt(rimed ? RIME_ESCAPE_DAMAGE : ESCAPE_DAMAGE);
         }
     }
@@ -967,6 +989,7 @@ void DespikeArena::age(qreal dt)
             addPop(where, EggUi::pickFresh(gapEscapePops()), DANGER);
             dropouts_.removeAt(i);
             ++gapsLost_;
+            sound("gap_lost");
             hurt(GAP_DAMAGE);
         }
     }
@@ -998,6 +1021,7 @@ void DespikeArena::endRound(bool died)
 {
     timer_->stop();
     state_ = State::Over;
+    sound(died ? "round_died" : "round_won");
     const int score = points_ - VALID_DATA_PENALTY * validRemoved_;
     emit gameOver(score, despiked_, escaped_, validRemoved_, shots_,
                   gapsSealed_, gapsLost_, died);
@@ -1028,6 +1052,7 @@ void DespikeArena::applyPowerUp(const PowerUp &powerUp)
 {
     const QPointF where = powerUpPos(powerUp);
     const QColor color = kindColor(powerUp.kind);
+    sound("powerup");
 
     switch (powerUp.kind)
     {
@@ -1085,7 +1110,13 @@ void DespikeArena::killSpike(int index, bool charge, bool announce)
     rewardKill(rimed ? RIME_POINTS : 1,
                charge ? (rimed ? BFG_PER_RIME : BFG_PER_SPIKE) : 0.0);
     if (announce)
+    {
         addPop(head, EggUi::pickFresh(hitPops()), AMBER);
+        // a blast has its own sound; a single hit chimes, higher in a streak
+        streak_ = roundTime_ - lastKill_ <= STREAK_S ? std::min(streak_ + 1, STREAK_STEPS) : 0;
+        lastKill_ = roundTime_;
+        sound("kill", 1.0f + 0.06f * streak_);
+    }
 }
 
 void DespikeArena::sealDropout(int index, bool charge, bool announce)
@@ -1094,6 +1125,8 @@ void DespikeArena::sealDropout(int index, bool charge, bool announce)
     const auto plot = plotRect();
     dropouts_.removeAt(index);
     ++gapsSealed_;
+    if (announce)
+        sound("seal_done");
     rewardKill(GAP_POINTS, charge ? BFG_PER_GAP : 0.0);
     if (announce)
         addPop(QPointF(dropout.x + dropout.width / 2, plot.center().y() - 0.25 * plot.height()),
@@ -1107,6 +1140,7 @@ void DespikeArena::shootStar(int index)
            EggUi::pickFresh(starPops()).arg(VALID_DATA_PENALTY), STAR_BLUE);
     stars_.removeAt(index);
     ++validRemoved_;
+    sound("star_hit");
 }
 
 int DespikeArena::detonate(const QPointF &centre, qreal radius, const QColor &color,
@@ -1144,6 +1178,7 @@ int DespikeArena::detonate(const QPointF &centre, qreal radius, const QColor &co
 void DespikeArena::fireRocket(const QPointF &click)
 {
     --rockets_;
+    sound("rocket");
     // one shot per demon it takes out, and a miss is a miss
     shots_ += std::max(detonate(click, ROCKET_RADIUS, ROCKET_ORANGE, true, true), 1);
     addPop(click, EggUi::pickFresh(rocketPops()), ROCKET_ORANGE);
@@ -1157,12 +1192,14 @@ void DespikeArena::fireBfg(const QPointF &click)
         if (bfgNag_ >= BFG_NAG_S)
         {
             addPop(click, EggUi::pickFresh(bfgNotReadyPops()), NAG_GREY);
+            sound("bfg_not_ready");
             bfgNag_ = 0.0;
         }
         return;
     }
 
     bfgCharge_ = 0.0;
+    sound("bfg");
     shots_ += detonate(click, BFG_RADIUS, AMMO_GREEN, true, false);
     addPop(click, EggUi::pickFresh(bfgPops()), AMMO_GREEN);
 }
@@ -1282,6 +1319,7 @@ void DespikeArena::shootAt(const QPointF &click)
         if (distance(box, click) <= AMMO_GRAB_RADIUS * reach)
         {
             ammo_ = std::min(ammo_ + AMMO_PICKUP, MAX_AMMO);
+            sound("reload");
             addPop(box, EggUi::pickFresh(ammoPops()).arg(AMMO_PICKUP), AMMO_GREEN);
             ammoSpikes_.removeAt(i);
             update();
@@ -1299,12 +1337,14 @@ void DespikeArena::shootAt(const QPointF &click)
 
     if (ammo_ <= 0 && !berserk)
     {
+        sound("empty");
         addPop(click, EggUi::pickFresh(emptyPops()), NAG_GREY);
         update();
         return;
     }
     if (!berserk)
         --ammo_;
+    sound("shot");
 
     // a demon first, so it wins a tie as it always has; then a gap, so a
     // star drifting across missing data is shielded rather than a trap
@@ -1327,6 +1367,7 @@ void DespikeArena::shootAt(const QPointF &click)
         if (spike.hp > 0)
         {
             // the shell cracks; this shot is not yet a hit or a miss
+            sound("crack");
             addPop(headPos(spike), EggUi::pickFresh(rimePops()), ICE_BLUE);
         }
         else
@@ -1349,6 +1390,8 @@ void DespikeArena::shootAt(const QPointF &click)
             dropout.sealed += damage() / 3.0;
             if (dropout.sealed >= 0.999)
                 sealDropout(i, true, true);
+            else
+                sound("seal_tick");
             update();
             return;
         }

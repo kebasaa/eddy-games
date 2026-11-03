@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(DespikingArena VERSION 1.0 LANGUAGES CXX)
+project(DespikingArena VERSION 1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,6 +22,9 @@ qt_add_executable(DespikingArena WIN32
     src/despikearena.h
     src/eastereggwidgets.cpp
     src/eastereggwidgets.h
+    src/gameaudio.cpp
+    src/gameaudio.h
+    src/miniaudio_impl.c
     src/howtobox.cpp
     src/howtobox.h
     src/kinectaim.cpp
@@ -34,6 +37,17 @@ qt_add_executable(DespikingArena WIN32
 )
 
 target_link_libraries(DespikingArena PRIVATE Qt6::Widgets)
+
+# sound through miniaudio (third_party/miniaudio, public domain or MIT-0):
+# playback and decoding only, the same options for every file
+target_include_directories(DespikingArena PRIVATE third_party/miniaudio)
+target_compile_definitions(DespikingArena PRIVATE MA_NO_ENCODING MA_NO_FLAC)
+set_source_files_properties(src/miniaudio_impl.c PROPERTIES COMPILE_OPTIONS "-w")
+
+# the music and the effects sit beside the exe, as in the portable folder
+add_custom_command(TARGET DespikingArena POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:DespikingArena>/assets")
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(DespikingArena PRIVATE -Wall -Wextra)

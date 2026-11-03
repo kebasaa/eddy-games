@@ -488,6 +488,36 @@ try {
     Copy-MissingQtRuntimeDlls -QtBinDir $QtBin -PortableRoot $PortableDir -DllNames $requiredQtDlls
     Assert-PortableQtRuntime -PortableRoot $PortableDir -DllNames $requiredQtDlls
 
+    # the music and the sound effects, read from beside the exe
+    $AssetsDir = Resolve-RequiredPath (Join-Path $GameSourceDir 'assets') "$GameName assets folder"
+    Copy-Item -LiteralPath $AssetsDir -Destination (Join-Path $PortableDir 'assets') -Recurse -Force
+    $portableMusic = @(Get-ChildItem -LiteralPath (Join-Path $PortableDir 'assets') -File -Filter '*.mp3')
+    if ($portableMusic.Count -eq 0) {
+        throw "No music (.mp3) was found in $AssetsDir."
+    }
+    $portableEffects = @(Get-ChildItem -LiteralPath (Join-Path $PortableDir 'assets\sfx') -File -Filter '*.wav' -ErrorAction SilentlyContinue)
+    if ($portableEffects.Count -eq 0) {
+        throw "No sound effects were found in $AssetsDir\sfx. Run tools\make_sfx.py to make them."
+    }
+    Write-Host "Packaged music: $($portableMusic[0].Name), and $($portableEffects.Count) sound effects"
+
+    # the licences: the game under the GPLv3, and what it ships with
+    Copy-Item -LiteralPath (Resolve-RequiredPath (Join-Path $GameSourceDir 'LICENSE') "$GameName licence") -Destination (Join-Path $PortableDir 'LICENSE.txt') -Force
+    $PortableLicensesDir = Join-Path $PortableDir 'licenses'
+    New-Item -ItemType Directory -Force -Path $PortableLicensesDir | Out-Null
+    Copy-Item -LiteralPath (Resolve-RequiredPath (Join-Path $GameSourceDir 'third_party\miniaudio\LICENSE') 'miniaudio licence') -Destination (Join-Path $PortableLicensesDir 'miniaudio-LICENSE.txt') -Force
+    $qtLicense = if (-not [string]::IsNullOrWhiteSpace($ResolvedQtRoot)) { Join-Path $ResolvedQtRoot 'Licenses\LICENSE' } else { $null }
+    if ($qtLicense -and (Test-Path -LiteralPath $qtLicense -PathType Leaf)) {
+        Copy-Item -LiteralPath $qtLicense -Destination (Join-Path $PortableLicensesDir 'Qt-LICENSE.txt') -Force
+    }
+    else {
+        Write-Warning "Qt's licence file was not found under the Qt root; the portable folder ships without it."
+    }
+    $noticeFile = Join-Path $GameSourceDir 'assets\NOTICE.txt'
+    if (Test-Path -LiteralPath $noticeFile -PathType Leaf) {
+        Copy-Item -LiteralPath $noticeFile -Destination (Join-Path $PortableLicensesDir 'music-NOTICE.txt') -Force
+    }
+
     Write-Step 'Portable build complete'
     Write-Host "Portable folder: $PortableDir"
     Write-Host "Do not launch $ExeName from the build folder unless the Qt runtime DLLs are on PATH."
