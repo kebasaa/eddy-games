@@ -30,6 +30,7 @@ private slots:
     void namesAreTidiedAndMatchedIgnoringCase();
     void bestFirstAndTopTen();
     void aContinuedRunUpdatesItsOwnEntry();
+    void eachPlayerOnceWithTheirBest();
     void savedAndLoadedAgain();
     void mostRecentPlayerFirst();
 };
@@ -75,6 +76,36 @@ void TestScoreBoard::aContinuedRunUpdatesItsOwnEntry()
     QCOMPARE(board.top(1).first().name, QStringLiteral("Ada"));
     QCOMPARE(board.top(1).first().detail, QStringLiteral("level 6"));
     QVERIFY(!board.update(QStringLiteral("gone"), 1, QString()));
+}
+
+void TestScoreBoard::eachPlayerOnceWithTheirBest()
+{
+    QTemporaryDir dir;
+    ScoreBoard board(dir.filePath(QStringLiteral("scores.json")));
+    board.touch(QStringLiteral("Ada"));
+    const QString first = board.add(QStringLiteral("Ada"), 1200, QStringLiteral("level 3"));
+    const QString bob = board.add(QStringLiteral("Bob"), 2000, QStringLiteral("level 4"));
+    const QString best = board.add(QStringLiteral("ada"), 3000, QStringLiteral("level 6"));
+    const QString worse = board.add(QStringLiteral("ADA"), 500, QStringLiteral("level 1"));
+
+    const auto top = board.top(10);
+    QCOMPARE(top.size(), 2);
+    QCOMPARE(top.at(0).id, best);
+    QCOMPARE(top.at(0).score, 3000);
+    QCOMPARE(top.at(1).id, bob);
+
+    // every run of hers points at her place on the board, and at her best
+    QCOMPARE(board.rank(first), 1);
+    QCOMPARE(board.rank(worse), 1);
+    QCOMPARE(board.rank(bob), 2);
+    QCOMPARE(board.best(worse).id, best);
+    QCOMPARE(board.best(best).id, best);
+    QVERIFY(board.best(QStringLiteral("no such run")).id.isEmpty());
+
+    // a continued run that overtakes her best becomes it
+    QVERIFY(board.update(first, 4000, QStringLiteral("level 8")));
+    QCOMPARE(board.top(10).size(), 2);
+    QCOMPARE(board.top(1).first().id, first);
 }
 
 void TestScoreBoard::savedAndLoadedAgain()

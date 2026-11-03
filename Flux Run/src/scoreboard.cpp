@@ -27,6 +27,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QSet>
 #include <QStandardPaths>
 #include <QUuid>
 
@@ -199,16 +200,52 @@ bool ScoreBoard::update(const QString &id, int score, const QString &detail)
     return false;
 }
 
+// each player's best run, the best first: the entries are kept in that
+// order, so a player's first is their best
+QList<ScoreBoard::Entry> ScoreBoard::bests() const
+{
+    QList<Entry> out;
+    QSet<QString> seen;
+    for (const Entry& e : entries_)
+    {
+        const QString key = e.name.toCaseFolded();
+        if (seen.contains(key))
+            continue;
+        seen.insert(key);
+        out.append(e);
+    }
+    return out;
+}
+
 QList<ScoreBoard::Entry> ScoreBoard::top(int count) const
 {
-    return entries_.mid(0, std::max(count, 0));
+    return bests().mid(0, std::max(count, 0));
+}
+
+ScoreBoard::Entry ScoreBoard::best(const QString &id) const
+{
+    const auto run = std::find_if(entries_.cbegin(), entries_.cend(),
+                                  [&id](const Entry& e) { return e.id == id; });
+    if (run == entries_.cend())
+        return Entry();
+    const QString key = run->name.toCaseFolded();
+    for (const Entry& e : entries_)
+    {
+        if (e.name.toCaseFolded() == key)
+            return e;
+    }
+    return Entry();
 }
 
 int ScoreBoard::rank(const QString &id) const
 {
-    for (int i = 0; i < entries_.size(); ++i)
+    const QString bestId = best(id).id;
+    if (bestId.isEmpty())
+        return 0;
+    const QList<Entry> board = bests();
+    for (int i = 0; i < board.size(); ++i)
     {
-        if (entries_.at(i).id == id)
+        if (board.at(i).id == bestId)
             return i + 1;
     }
     return 0;
@@ -223,6 +260,16 @@ void ScoreBoard::sortAndTrim()
             return a.score > b.score;
         return a.when < b.when;
     });
-    if (entries_.size() > MAX_ENTRIES)
-        entries_.resize(MAX_ENTRIES);
+    // the weakest runs go once there are too many, but never anybody's best
+    QList<Entry> kept;
+    QSet<QString> seen;
+    for (const Entry& e : std::as_const(entries_))
+    {
+        const QString key = e.name.toCaseFolded();
+        const bool theirBest = !seen.contains(key);
+        seen.insert(key);
+        if (theirBest || kept.size() < MAX_ENTRIES)
+            kept.append(e);
+    }
+    entries_ = kept;
 }

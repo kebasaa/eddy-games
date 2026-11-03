@@ -9468,13 +9468,18 @@ void FluxRunnerPanel::recordRun(const FluxRunner::Result &result)
         player.data[QStringLiteral("resume")] = run;
     }
     board_.save();
-    scores_->setEntries(board_.top(10), runId_);
+    scores_->setEntries(board_.top(10), board_.best(runId_).id);
 }
 
+// where the player stands: with this run, or still with a better one
 QString FluxRunnerPanel::rankLine() const
 {
     const int rank = board_.rank(runId_);
-    return rank > 0 ? tr("<b>On the board: #%1.</b>").arg(rank) : QString();
+    if (rank <= 0)
+        return QString();
+    const ScoreBoard::Entry best = board_.best(runId_);
+    return best.id == runId_ ? tr("<b>On the board: #%1.</b>").arg(rank)
+                             : tr("<b>Your best, %1, stays #%2 on the board.</b>").arg(best.score).arg(rank);
 }
 
 void FluxRunnerPanel::openSettings()

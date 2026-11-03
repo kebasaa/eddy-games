@@ -29,8 +29,9 @@
 
 /// The players and their scores, kept in one JSON file. Each run is one
 /// entry with an id, so a run that is continued later updates its own
-/// entry rather than adding another. Names are trimmed, at most 20
-/// characters, and the same whatever their case.
+/// entry rather than adding another; the board shows each player once,
+/// with their best. Names are trimmed, at most 20 characters, and the same
+/// whatever their case.
 class ScoreBoard
 {
 public:
@@ -75,13 +76,18 @@ public:
     QString add(const QString& name, int score, const QString& detail);
     /// a run's entry raised to a new score; false if there is none
     bool update(const QString& id, int score, const QString& detail);
-    /// the best first
+    /// the best first, each player once, with their best run
     QList<Entry> top(int count) const;
-    /// 1 for the best; 0 for no such entry
+    /// where the player whose run this is stands on that board: 1 for the
+    /// best; 0 for no such run
     int rank(const QString& id) const;
+    /// the best run of the player whose run this is, which may be this one;
+    /// an empty id for no such run
+    Entry best(const QString& id) const;
 
 private:
     int find(const QString& name) const;
+    QList<Entry> bests() const;
     void sortAndTrim();
 
     QString path_;

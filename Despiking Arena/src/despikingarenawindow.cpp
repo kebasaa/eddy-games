@@ -994,9 +994,13 @@ void DespikingArenaWindow::showGameResult(int score, int despiked, int escaped, 
     const QString run = board_.add(playerName(), score,
                                    tr("despiked %1 · accuracy %2%").arg(despiked).arg(accuracy));
     board_.save();
-    stats_->setText(stats_->text() + QStringLiteral("<br>")
-                    + tr("<b>On the board: #%1.</b>").arg(board_.rank(run)));
-    scores_->setEntries(board_.top(10), run);
+    // where the player stands: with this round, or still with a better one
+    const ScoreBoard::Entry best = board_.best(run);
+    const QString standing = best.id == run
+        ? tr("<b>On the board: #%1.</b>").arg(board_.rank(run))
+        : tr("<b>Your best, %1, stays #%2 on the board.</b>").arg(best.score).arg(board_.rank(run));
+    stats_->setText(stats_->text() + QStringLiteral("<br>") + standing);
+    scores_->setEntries(board_.top(10), best.id);
 
     stack_->setCurrentWidget(menu_);
     GameAudio::instance().stopMusic();
