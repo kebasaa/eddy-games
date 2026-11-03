@@ -87,11 +87,13 @@ const int RIME_ESCAPE_DAMAGE = 14;  // an iced demon hurts more on the way out
 const int RIME_POINTS = 2;
 
 // ammo: a small magazine, refilled by grabbing downward spikes
-const int START_AMMO = 15;
+const int START_AMMO = 20;
 const int MAX_AMMO = 30;
-const int LOW_AMMO = 7;
-const int AMMO_PICKUP = 10;
-const qreal AMMO_LIFETIME_S = 4.0;
+const int LOW_AMMO = 12;                // reloads show up from here down
+const int AMMO_PICKUP = 12;
+const qreal AMMO_LIFETIME_S = 6.0;
+const qreal AMMO_EVERY_S = 0.7;         // the next reload after one is taken or gone
+const qreal AMMO_EMPTY_S = 0.15;        // and soon after the gun runs dry
 const qreal AMMO_GRAB_RADIUS = 18.0;
 
 // valid data: stars on the series that must not be shot
@@ -970,12 +972,12 @@ void DespikeArena::spawn(qreal dt)
     if (ammo_ <= LOW_AMMO && ammoSpikes_.isEmpty())
     {
         if (ammo_ == 0)
-            nextAmmo_ = std::min(nextAmmo_, 0.3);
+            nextAmmo_ = std::min(nextAmmo_, AMMO_EMPTY_S);
         nextAmmo_ -= dt;
         if (nextAmmo_ <= 0.0)
         {
             ammoSpikes_.append({ uniform(0.45, 0.9) * width, uniform(0.22, 0.35), 0.0 });
-            nextAmmo_ = 1.2;
+            nextAmmo_ = AMMO_EVERY_S;
         }
     }
 }
