@@ -501,7 +501,7 @@ private:
     void paintHeadgear(QPainter& p, const QPointF& feet, int frame, bool left) const;
     HatStyle randomHat() const;
     static void paintHat(QPainter& p, HatStyle style, const QPointF& base, bool left,
-                         qreal scale = 1.0);
+                         qreal scale = 1.0, qreal tall = 1.0);
 
     State state_;
     QTimer* timer_;

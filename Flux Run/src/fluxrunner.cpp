@@ -237,6 +237,12 @@ qreal hash01(qreal k)
     return v - std::floor(v);
 }
 
+// a hat's crown is drawn this wide at the brim, and on a runner it is fitted
+// to the head there; drawn this much lower than wide, it sits as a hat
+// does rather than towering over the head
+constexpr qreal HAT_CROWN_WIDTH = 22.0;
+constexpr qreal HAT_HEIGHT = 0.85;
+
 // the forest the run goes through, and Globi in it: nearer than the rest of
 // the backdrop, so it moves more than half as fast as the runner
 constexpr qreal FOREST_PARALLAX = 0.6;
@@ -492,14 +498,16 @@ public:
     bool valid() const { return valid_; }
 
     // where the head is in a frame, facing right: its top and the middle of
-    // it from the feet, its width, and how far below the top a brim sits
-    // clear of the eyes, in game pixels; found in the picture
+    // it from the feet, its widest, how far below the top a brim sits clear
+    // of the eyes, and how wide the head is there, in game pixels; found in
+    // the picture
     struct Head
     {
         qreal dx = 0.0;
         qreal top = 0.0;
         qreal width = 0.0;
         qreal brim = 0.0;
+        qreal brimWidth = 0.0;
         bool found = false;
     };
     Head head(int index) const
@@ -673,10 +681,9 @@ private:
 
     //> The head, in each frame. Standing, it is the top of the figure, and
     //> its width there is the head's width in every frame. In the others it
-    //> is the first shape from the top that is about a head wide a little way
-    //> down: a raised fist is narrower, arms joined to the head wider. A
-    //> frame where none is found takes the standing head, moved as the old
-    //> fixed spots move.
+    //> is wherever the standing head, from its top down past the eyes, fits
+    //> best: a fist raised beside the head or above it does not look like a
+    //> face, so it is never taken for one.
     void findHeads()
     {
         const int cell = source_[Stand].height();
@@ -723,41 +730,87 @@ private:
         }
         if (standWidth <= 0)
             return;
+        // the hat is as wide as the head where its brim sits, not as the
+        // hair or the ears further down
         const qreal brim = brimBelowTop(stand, standTop, standWidth);
+        int brimWidth = standWidth;
+        int bl = 0, br = 0;
+        if (runAt(stand, standTop + qRound(brim), standCentre, bl, br))
+            brimWidth = std::clamp(br - bl + 1, qRound(0.7 * standWidth), standWidth);
         auto spot = [&](int centre, int top)
         {
             return Head { (centre - cell / 2.0) * toGame, (top - (cell - 3)) * toGame,
-                          standWidth * toGame, brim * toGame, true };
+                          standWidth * toGame, brim * toGame, brimWidth * toGame, true };
         };
         heads_[Stand] = spot(standCentre, standTop);
 
+        // how unlike the standing head a frame is with the head moved by
+        // (dx, dy), colour and coverage both, sampled every step pixels
+        const int half = std::max(standWidth / 2, 2);
+        const int tall = std::min(qRound(brim) + standWidth / 3, stand.height() - standTop);
+        auto unlike = [&](const QImage& img, int dx, int dy, int step)
+        {
+            qint64 sum = 0;
+            for (int y = 0; y < tall; y += step)
+            {
+                const int sy = standTop + y;
+                const int ty = sy + dy;
+                const auto* from = reinterpret_cast<const QRgb*>(stand.constScanLine(sy));
+                const auto* to = (ty >= 0 && ty < img.height())
+                                     ? reinterpret_cast<const QRgb*>(img.constScanLine(ty)) : nullptr;
+                for (int x = -half; x <= half; x += step)
+                {
+                    const int sx = standCentre + x;
+                    const int tx = sx + dx;
+                    if (sx < 0 || sx >= stand.width())
+                        continue;
+                    const QRgb a = from[sx];
+                    const QRgb b = (to && tx >= 0 && tx < img.width()) ? to[tx] : 0;
+                    sum += std::abs(qRed(a) - qRed(b)) + std::abs(qGreen(a) - qGreen(b))
+                           + std::abs(qBlue(a) - qBlue(b)) + std::abs(qAlpha(a) - qAlpha(b));
+                }
+            }
+            return sum;
+        };
         for (int i = 0; i < FrameCount; ++i)
         {
             if (i == Stand || !present_[i])
                 continue;
             const QImage& img = source_[i];
-            for (int y = 0; y < img.height() && !heads_[i].found; ++y)
+            // coarsely over where a head can be, then finely round the best
+            int bestX = 0;
+            int bestY = 0;
+            qint64 best = std::numeric_limits<qint64>::max();
+            for (int dy = -cell / 6; dy <= cell / 2; dy += 2)
             {
-                for (int x = 0; x < img.width() && !heads_[i].found; ++x)
+                for (int dx = -cell / 4; dx <= cell / 4; dx += 2)
                 {
-                    int l = 0, r = 0;
-                    if (!runAt(img, y, x, l, r))
-                        continue;
-                    int hl = 0, hr = 0;
-                    const bool head = runAt(img, y + below, (l + r) / 2, hl, hr)
-                                      && hr - hl + 1 >= 0.7 * standWidth
-                                      && hr - hl + 1 <= 1.3 * standWidth;
-                    if (head)
-                        heads_[i] = spot((hl + hr) / 2, y);
-                    x = r;
+                    const qint64 score = unlike(img, dx, dy, 2);
+                    if (score < best)
+                    {
+                        best = score;
+                        bestX = dx;
+                        bestY = dy;
+                    }
                 }
             }
-            if (!heads_[i].found)
+            const int coarseX = bestX;
+            const int coarseY = bestY;
+            best = std::numeric_limits<qint64>::max();
+            for (int dy = coarseY - 2; dy <= coarseY + 2; ++dy)
             {
-                heads_[i] = heads_[Stand];
-                heads_[i].dx += HAT_SPOTS[i].dx - HAT_SPOTS[Stand].dx;
-                heads_[i].top += HAT_SPOTS[i].top - HAT_SPOTS[Stand].top;
+                for (int dx = coarseX - 2; dx <= coarseX + 2; ++dx)
+                {
+                    const qint64 score = unlike(img, dx, dy, 1);
+                    if (score < best)
+                    {
+                        best = score;
+                        bestX = dx;
+                        bestY = dy;
+                    }
+                }
             }
+            heads_[i] = spot(standCentre + bestX, standTop + bestY);
         }
     }
 
@@ -7815,8 +7868,9 @@ void FluxRunner::paintPlayer(QPainter &p) const
 }
 
 // The hat or the sonic helmet, on the runner's head in that frame: sat down
-// on it, the crown at least as wide, fitted to the head found in this
-// figure's picture (or else the old fixed spots).
+// on it just above the eyes, the crown as wide as the head is there, and a
+// little lower than drawn, as hats on these big heads look right; fitted to
+// the head found in this figure's picture (or else the old fixed spots).
 void FluxRunner::paintHeadgear(QPainter &p, const QPointF &feet, int frame, bool left) const
 {
     if (frame == Hurt)
@@ -7824,20 +7878,20 @@ void FluxRunner::paintHeadgear(QPainter &p, const QPointF &feet, int frame, bool
     const auto head = SpriteSheet::sheet(figure_).head(frame);
     const HatSpot spot = HAT_SPOTS[frame];
     const qreal dx = head.found ? head.dx : spot.dx;
-    const qreal headWidth = head.found ? head.width : 20.0;
+    const qreal crownWidth = head.found ? head.brimWidth : 20.0;
     const QPointF brim(feet.x() + (left ? -dx : dx),
                        feet.y() + (head.found ? head.top + head.brim : spot.top + 5));
-    const qreal scale = 1.05 * headWidth / 20.0;
+    const qreal scale = crownWidth / HAT_CROWN_WIDTH;
     if (power_ == Power::Hat)
     {
-        paintHat(p, hatStyle_, brim, left, scale);
+        paintHat(p, hatStyle_, brim, left, scale, HAT_HEIGHT);
         return;
     }
 
     // the filter: a sonic for a helmet, its three arms on top
     p.save();
     p.translate(brim);
-    p.scale(left ? -scale : scale, scale);
+    p.scale(left ? -scale : scale, scale * HAT_HEIGHT);
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(QPen(FILTER_ORANGE.darker(150), 1));
     p.setBrush(FILTER_ORANGE);
@@ -8166,13 +8220,15 @@ FluxRunner::HatStyle FluxRunner::randomHat() const
 }
 
 // A hat, drawn facing right around base: the middle of its brim line, at
-// the forehead. Facing left it is mirrored; scale fits it to the head.
-void FluxRunner::paintHat(QPainter &p, HatStyle style, const QPointF &base, bool left, qreal scale)
+// the forehead. Facing left it is mirrored; scale fits it to the head, and
+// tall to the height wanted against that.
+void FluxRunner::paintHat(QPainter &p, HatStyle style, const QPointF &base, bool left, qreal scale,
+                          qreal tall)
 {
     // drawn for a head 20 px wide; every crown is at least that at the brim
     p.save();
     p.translate(base);
-    p.scale(left ? -scale : scale, scale);
+    p.scale(left ? -scale : scale, scale * tall);
     p.setRenderHint(QPainter::Antialiasing);
 
     auto outline = [&p](const QColor& fill)
