@@ -32,6 +32,7 @@
 
 #include <QButtonGroup>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFocusEvent>
 #include <QJsonObject>
@@ -236,6 +237,11 @@ qreal hash01(qreal k)
     return v - std::floor(v);
 }
 
+// the forest the run goes through, and Globi in it: nearer than the rest of
+// the backdrop, so it moves more than half as fast as the runner
+constexpr qreal FOREST_PARALLAX = 0.6;
+constexpr qreal GLOBI_HEIGHT = 54.0;
+
 ////////////////////////////////////////////////////////////////////////////////
 // the levels
 
@@ -259,7 +265,6 @@ constexpr qreal CAP_DEADLINE_PER_SLOT = 0.625;  // the shortest: over six times 
 constexpr int CAP_SLOTS = 432;                  // nine days
 constexpr qreal CAP_TRACTOR_SPEED = 120.0;      // half a run: time to see it coming
 constexpr qreal CAP_SWARM_SPEED = 110.0;        // a swarm can always be outrun
-constexpr qreal CAP_DUST_DEVIL_SPEED = 60.0;
 constexpr qreal REACH_SHARE = 0.75;
 static_assert(CAP_RISE <= REACH_SHARE * JUMP_V * JUMP_V / (2.0 * G_RISE),
               "a wall the jump cannot clear with room to spare");
@@ -281,26 +286,27 @@ int wrapDoy(int doy)
     return ((doy - 1) % 365 + 365) % 365 + 1;
 }
 
-enum SiteKind { Forest, Grassland, Wetland, Cropland, Tundra, Savanna, Mountain, Desert };
-enum Season { Spring, Summer, Autumn, Winter, WetSeason, DrySeason, SeasonCount };
-const std::array<const char*, SeasonCount> SEASON_NAMES {
-    "spring", "summer", "autumn", "winter", "wet season", "dry season"
-};
+// the Swiss FluxNet sites, as on swissfluxnet.ethz.ch
+enum SiteKind { Laegeren, Davos, Hoenggerberg, AlpWeissenstein, Chamau, Fruebuel, Oensingen, Forel, SiteCount };
+enum Season { Spring, Summer, Autumn, Winter, SeasonCount };
+const std::array<const char*, SeasonCount> SEASON_NAMES { "spring", "summer", "autumn", "winter" };
 const std::array<const char*, 3> WEATHER_NAMES { "clear", "mixed", "overcast" };
 enum Rhythm { Ramp, Waves, Clusters, HardFirst };
+constexpr qreal DAY_AMPLITUDE = 4.2;    // hours the day lengthens from the equinox to midsummer, at 47 N
 
-// what kind of place a level is: its fluxes, its seasons, its hazards and its colours
+// a site: its fluxes, its season, its hazards and its colours
 struct Site
 {
-    const char* kind;
+    const char* code;       // the network's own
+    const char* name;
+    const char* cover;      // the land cover, in a few words
+    int altitude;           // m a.s.l.
+    const char* underCode;  // its sub-canopy station, if it has one
     qreal uptake;           // the strongest daily uptake, umol m-2 s-1
     qreal respiration;
-    qreal dayAmplitude;     // hours the day lengthens from the equinox to midsummer
     int seasonPeak;         // day of the year
     int seasonWidth;        // days either side
     qreal seasonFloor;      // uptake out of season, as a share
-    bool wetAndDry;         // a wet and a dry season rather than four
-    bool snowy;             // its showers fall as snow when it is cold
     qreal pits;             // how many of each, against an ordinary site;
     qreal walls;            // counts only, never widths or heights, so the
     qreal zones;            // site cannot make a level impossible
@@ -314,78 +320,56 @@ struct Site
     QColor fillBottom;
     QColor hills;           // the far horizon
     QColor scenery;         // what stands on the near one
-    QStringList suffixes;
-    QStringList countries;
 };
 
-const QList<Site>& sites()
+const std::array<Site, SiteCount>& sites()
 {
-    static const QList<Site> list {
-        { "forest", 30.0, 5.0, 3.5, 190, 70, 0.15, false, false,
+    static const std::array<Site, SiteCount> list { {
+        { "CH-LAE", "L\u00e4geren", "mixed forest", 689, "CH-LAS", 28.0, 5.0, 190, 70, 0.15,
           1.0, 1.25, 0.8, 1.0, 0.8, 0.0, 1.0, 1.0, 1.0,
-          QColor(34, 70, 40, 240), QColor(12, 24, 16, 250), QColor(40, 85, 55), QColor(26, 58, 36),
-          { QStringLiteral("Mixed Forest"), QStringLiteral("Beech Forest"), QStringLiteral("Spruce Stand"),
-            QStringLiteral("Pine Forest"), QStringLiteral("Oak Woodland"), QStringLiteral("Larch Forest") },
-          { QStringLiteral("CH"), QStringLiteral("DE"), QStringLiteral("FI"), QStringLiteral("US"),
-            QStringLiteral("CA"), QStringLiteral("FR") } },
-        { "grassland", 20.0, 4.0, 3.5, 160, 80, 0.2, false, false,
-          1.0, 0.8, 1.2, 1.3, 1.0, 0.0, 1.0, 1.0, 0.8,
-          QColor(70, 100, 45, 240), QColor(25, 35, 18, 250), QColor(110, 150, 80), QColor(70, 104, 52),
-          { QStringLiteral("Grassland"), QStringLiteral("Meadow"), QStringLiteral("Pasture"),
-            QStringLiteral("Steppe"), QStringLiteral("Prairie"), QStringLiteral("Hay Meadow") },
-          { QStringLiteral("CH"), QStringLiteral("DE"), QStringLiteral("US"), QStringLiteral("CN"),
-            QStringLiteral("IE"), QStringLiteral("NL") } },
-        { "wetland", 14.0, 3.5, 3.5, 200, 60, 0.1, false, false,
-          1.25, 1.0, 1.0, 1.0, 1.0, 0.3, 1.3, 1.0, 0.6,
-          QColor(30, 75, 75, 240), QColor(10, 28, 30, 250), QColor(60, 110, 100), QColor(58, 88, 58),
-          { QStringLiteral("Fen"), QStringLiteral("Bog"), QStringLiteral("Marsh"),
-            QStringLiteral("Mire"), QStringLiteral("Peatland"), QStringLiteral("Reed Bed") },
-          { QStringLiteral("FI"), QStringLiteral("SE"), QStringLiteral("CA"), QStringLiteral("DE"),
-            QStringLiteral("US"), QStringLiteral("IE") } },
-        { "cropland", 40.0, 4.0, 3.5, 195, 30, 0.03, false, false,
-          1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 0.5,
-          QColor(110, 95, 40, 240), QColor(40, 32, 14, 250), QColor(150, 130, 70), QColor(104, 112, 52),
-          { QStringLiteral("Winter Wheat"), QStringLiteral("Maize Field"), QStringLiteral("Barley Field"),
-            QStringLiteral("Sugar Beet"), QStringLiteral("Rapeseed"), QStringLiteral("Potato Field") },
-          { QStringLiteral("DE"), QStringLiteral("FR"), QStringLiteral("US"), QStringLiteral("BE"),
-            QStringLiteral("DK"), QStringLiteral("IT") } },
-        { "tundra", 8.0, 2.0, 7.0, 200, 45, 0.02, false, true,
-          1.0, 1.0, 1.4, 0.7, 0.7, 0.15, 1.0, 1.0, 1.0,
-          QColor(90, 95, 90, 240), QColor(30, 34, 34, 250), QColor(150, 158, 160), QColor(96, 102, 88),
-          { QStringLiteral("Tundra"), QStringLiteral("Polygon Mire"), QStringLiteral("Heath"),
-            QStringLiteral("Permafrost Plateau"), QStringLiteral("Lichen Heath"), QStringLiteral("Palsa") },
-          { QStringLiteral("CA"), QStringLiteral("RU"), QStringLiteral("NO"), QStringLiteral("SE"),
-            QStringLiteral("FI"), QStringLiteral("US") } },
-        { "savanna", 25.0, 4.5, 1.5, 30, 60, 0.05, true, false,
-          1.0, 1.0, 1.3, 1.0, 0.8, 0.0, 1.0, 1.0, 1.2,
-          QColor(120, 95, 50, 240), QColor(45, 34, 18, 250), QColor(170, 140, 80), QColor(112, 90, 50),
-          { QStringLiteral("Woodland Savanna"), QStringLiteral("Tree Savanna"), QStringLiteral("Bushveld"),
-            QStringLiteral("Miombo"), QStringLiteral("Acacia Savanna"), QStringLiteral("Grass Savanna") },
-          { QStringLiteral("ZA"), QStringLiteral("AU"), QStringLiteral("KE"), QStringLiteral("BR"),
-            QStringLiteral("SN"), QStringLiteral("BW") } },
-        { "mountain", 18.0, 3.5, 3.5, 200, 45, 0.05, false, true,
+          QColor(34, 70, 40, 240), QColor(12, 24, 16, 250), QColor(52, 96, 62), QColor(26, 58, 36) },
+        { "CH-DAV", "Davos", "subalpine spruce forest", 1639, "CH-DAS", 22.0, 4.0, 200, 55, 0.1,
+          1.0, 1.3, 1.0, 1.0, 1.2, 0.0, 1.0, 1.0, 1.1,
+          QColor(30, 60, 44, 240), QColor(10, 20, 16, 250), QColor(125, 135, 155), QColor(22, 48, 34) },
+        { "CH-HON", "H\u00f6nggerberg", "young forest", 527, nullptr, 15.0, 3.5, 185, 65, 0.12,
+          1.0, 1.0, 1.0, 1.1, 0.9, 0.0, 1.0, 1.0, 0.9,
+          QColor(50, 85, 42, 240), QColor(18, 30, 15, 250), QColor(70, 110, 78), QColor(52, 90, 46) },
+        { "CH-AWS", "Alp Weissenstein", "alpine grassland", 1978, nullptr, 14.0, 3.0, 200, 40, 0.02,
           1.0, 1.3, 1.2, 1.0, 1.6, 0.0, 1.0, 1.0, 1.2,
-          QColor(70, 78, 85, 240), QColor(25, 28, 32, 250), QColor(125, 135, 155), QColor(72, 78, 84),
-          { QStringLiteral("Alpine Meadow"), QStringLiteral("Subalpine Forest"), QStringLiteral("Mountain Pasture"),
-            QStringLiteral("Scree Slope"), QStringLiteral("High Valley"), QStringLiteral("Larch Treeline") },
-          { QStringLiteral("CH"), QStringLiteral("AT"), QStringLiteral("IT"), QStringLiteral("FR"),
-            QStringLiteral("US"), QStringLiteral("NP") } },
-        { "desert", 3.0, 1.5, 3.0, 80, 30, 0.05, false, false,
-          1.2, 1.0, 1.5, 1.0, 1.0, 0.0, 1.0, 0.25, 0.8,
-          QColor(150, 120, 75, 240), QColor(60, 45, 28, 250), QColor(210, 175, 120), QColor(150, 112, 72),
-          { QStringLiteral("Shrub Desert"), QStringLiteral("Dune Field"), QStringLiteral("Salt Flat"),
-            QStringLiteral("Stony Desert"), QStringLiteral("Creosote Bush"), QStringLiteral("Sand Sea") },
-          { QStringLiteral("US"), QStringLiteral("AU"), QStringLiteral("IL"), QStringLiteral("NA"),
-            QStringLiteral("MX"), QStringLiteral("CN") } }
-    };
+          QColor(75, 100, 55, 240), QColor(28, 34, 26, 250), QColor(125, 135, 155), QColor(82, 116, 58) },
+        { "CH-CHA", "Chamau", "intensive grassland", 393, nullptr, 30.0, 5.0, 160, 90, 0.2,
+          1.0, 0.8, 1.2, 1.3, 1.0, 0.1, 1.0, 1.2, 0.8,
+          QColor(70, 105, 45, 240), QColor(25, 35, 18, 250), QColor(95, 130, 110), QColor(72, 110, 52) },
+        { "CH-FRU", "Fr\u00fceb\u00fcel", "grassland", 982, nullptr, 22.0, 4.0, 170, 80, 0.12,
+          1.0, 0.9, 1.2, 1.2, 1.1, 0.0, 1.0, 1.1, 0.8,
+          QColor(66, 98, 44, 240), QColor(24, 33, 17, 250), QColor(100, 140, 95), QColor(64, 100, 48) },
+        { "CH-OE2", "Oensingen", "cropland", 452, nullptr, 38.0, 4.0, 190, 35, 0.03,
+          1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 0.5,
+          QColor(110, 95, 40, 240), QColor(40, 32, 14, 250), QColor(95, 115, 140), QColor(104, 112, 52) },
+        { "CH-FOR", "Forel", "cropland", 752, nullptr, 35.0, 4.0, 195, 40, 0.05,
+          1.0, 1.0, 1.1, 1.0, 1.0, 0.0, 1.1, 1.0, 0.6,
+          QColor(100, 95, 45, 240), QColor(38, 32, 15, 250), QColor(140, 152, 172), QColor(96, 110, 54) }
+    } };
     return list;
+}
+
+// a site under the Hochnebel's fog lid, now and then, in winter
+bool lowland(const Site& site)
+{
+    return site.altitude < 800;
+}
+
+// a site high enough for ice on the ground when it snows
+bool alpine(const Site& site)
+{
+    return site.altitude > 1500;
 }
 
 // what a level from the seventh on may add, within the caps
 enum Modifier : unsigned
 {
     StormWeek = 1, MethaneWeek = 2, ReviewerConference = 4, NightShift = 8,
-    PowerCut = 16, PolarNight = 32, DataRich = 64, DeadlineCrunch = 128
+    PowerCut = 16, Hochnebel = 32, DataRich = 64, DeadlineCrunch = 128
 };
 const std::array<std::pair<unsigned, const char*>, 8> MODIFIERS { {
     { StormWeek, "storm week" },
@@ -393,7 +377,7 @@ const std::array<std::pair<unsigned, const char*>, 8> MODIFIERS { {
     { ReviewerConference, "Reviewer 2 conference" },
     { NightShift, "night shift" },
     { PowerCut, "power cut" },
-    { PolarNight, "polar night" },
+    { Hochnebel, "Hochnebel" },
     { DataRich, "data-rich week" },
     { DeadlineCrunch, "deadline crunch" }
 } };
@@ -508,12 +492,14 @@ public:
     bool valid() const { return valid_; }
 
     // where the head is in a frame, facing right: its top and the middle of
-    // it from the feet, and its width, in game pixels; found in the picture
+    // it from the feet, its width, and how far below the top a brim sits
+    // clear of the eyes, in game pixels; found in the picture
     struct Head
     {
         qreal dx = 0.0;
         qreal top = 0.0;
         qreal width = 0.0;
+        qreal brim = 0.0;
         bool found = false;
     };
     Head head(int index) const
@@ -737,10 +723,11 @@ private:
         }
         if (standWidth <= 0)
             return;
+        const qreal brim = brimBelowTop(stand, standTop, standWidth);
         auto spot = [&](int centre, int top)
         {
             return Head { (centre - cell / 2.0) * toGame, (top - (cell - 3)) * toGame,
-                          standWidth * toGame, true };
+                          standWidth * toGame, brim * toGame, true };
         };
         heads_[Stand] = spot(standCentre, standTop);
 
@@ -772,6 +759,64 @@ private:
                 heads_[i].top += HAT_SPOTS[i].top - HAT_SPOTS[Stand].top;
             }
         }
+    }
+
+    //> Where a brim goes, below the top of the head: a little above the
+    //> eyes. The face starts at the first row of the head that is about a
+    //> third skin; the eyes (or glasses) are the first row below that
+    //> darkens again. A face it cannot read gets the brim at 0.45 of the
+    //> head's width, which suits most.
+    static qreal brimBelowTop(const QImage& stand, int top, int width)
+    {
+        auto shares = [&stand](int y, qreal& skin, qreal& dark)
+        {
+            int left = stand.width();
+            int right = -1;
+            for (int x = 0; x < stand.width(); ++x)
+            {
+                if (qAlpha(stand.pixel(x, y)) > 40)
+                {
+                    left = std::min(left, x);
+                    right = std::max(right, x);
+                }
+            }
+            skin = dark = 0.0;
+            const int edge = std::max(2, (right - left) / 12);
+            int count = 0;
+            for (int x = left + edge; x < right - edge; ++x)
+            {
+                const QColor c = QColor::fromRgba(stand.pixel(x, y));
+                const int r = c.red(), g = c.green(), b = c.blue();
+                skin += (r > 170 && g > 110 && b > 70 && r - b > 45 && r >= g && g >= b) ? 1.0 : 0.0;
+                dark += (r + g + b < 150) ? 1.0 : 0.0;
+                ++count;
+            }
+            skin /= std::max(count, 1);
+            dark /= std::max(count, 1);
+        };
+        const qreal fallback = 0.45 * width;
+        const int last = std::min(stand.height(), top + 2 * width);
+        int forehead = -1;
+        qreal lowest = 1.0;
+        for (int y = top; y < last; ++y)
+        {
+            qreal skin = 0.0;
+            qreal dark = 0.0;
+            shares(y, skin, dark);
+            if (forehead < 0)
+            {
+                if (skin > 0.3)
+                {
+                    forehead = y;
+                    lowest = dark;
+                }
+                continue;
+            }
+            lowest = std::min(lowest, dark);
+            if (dark - lowest > 0.15)
+                return std::clamp(y - top - 0.11 * width, 0.2 * width, 0.6 * width);
+        }
+        return fallback;
     }
 
     static bool isEmpty(const QImage& image)
@@ -1165,9 +1210,9 @@ QString hatLine(int style)
 {
     static const QStringList lines {
         QStringLiteral("BASEBALL CAP ON! BRIM TO THE FRONT!"),
-        QStringLiteral("YEE-HAW! COWBOY HAT ON!"),
-        QStringLiteral("¡SOMBRERO! SHADE FOR THE DESERT RUN!"),
-        QStringLiteral("PITH HELMET ON! READY FOR THE SAVANNA!"),
+        QStringLiteral("YEE-HAW! A COWBOY HAT IN THE ALPS!"),
+        QStringLiteral("¡SOMBRERO! SHADE FOR THE SWISS SUN!"),
+        QStringLiteral("PITH HELMET ON! THE PLATEAU IS BASICALLY A SAVANNA!"),
         QStringLiteral("WOOLLY HAT ON! THE EARS STAY WARM!"),
         QStringLiteral("TYROLEAN HAT! FEATHER AND ALL!"),
         QStringLiteral("RANGER HAT ON! THE FOREST IS IN GOOD HANDS!"),
@@ -1974,25 +2019,9 @@ const QStringList& levelsTemplates()
     return list;
 }
 
-// the first half of a site's name
-const QStringList& placeStems()
-{
-    static const QStringList list {
-        QStringLiteral("Ashgrove"), QStringLiteral("Bramblecombe"), QStringLiteral("Cedar Hollow"),
-        QStringLiteral("Dunmore"), QStringLiteral("Elderwick"), QStringLiteral("Fernhill"),
-        QStringLiteral("Glenrock"), QStringLiteral("Harrowmere"), QStringLiteral("Ironwood"),
-        QStringLiteral("Juniper Flats"), QStringLiteral("Kestrel Ridge"), QStringLiteral("Larkspur"),
-        QStringLiteral("Millbrook"), QStringLiteral("Northfell"), QStringLiteral("Oakhaven"),
-        QStringLiteral("Pinecrest"), QStringLiteral("Quarry Bend"), QStringLiteral("Ravensmoor"),
-        QStringLiteral("Stonebridge"), QStringLiteral("Thornfield"), QStringLiteral("Upper Wold"),
-        QStringLiteral("Valebrook"), QStringLiteral("Willowmere"), QStringLiteral("Yarrow Downs"),
-        QStringLiteral("Alderwood"), QStringLiteral("Brackenridge"), QStringLiteral("Coldwater"),
-        QStringLiteral("Driftwood"), QStringLiteral("Emberly"), QStringLiteral("Foxglove")
-    };
-    return list;
-}
+// the site's own dangers, each named the first time it shows in a level
+enum Danger { DangerCones, DangerRocks, DangerIce, DangerMidges, DangerCows, DangerTractor, DangerCount };
 
-// a line on the level card for each kind of site, eight each
 const QStringList& cowPops()
 {
     static const QStringList list {
@@ -2047,34 +2076,7 @@ const QStringList& tractorPops()
     return list;
 }
 
-const QStringList& dustDevilPops()
-{
-    static const QStringList list {
-        QStringLiteral("SPUN UP!"),
-        QStringLiteral("CONVECTION!"),
-        QStringLiteral("FREE THERMAL!"),
-        QStringLiteral("SAND IN THE SONIC!"),
-        QStringLiteral("VORTEX RIDDEN!"),
-        QStringLiteral("VERTICAL WIND: CONFIRMED!"),
-        QStringLiteral("W' > 0!"),
-        QStringLiteral("LIFT-OFF!"),
-        QStringLiteral("THE ENERGY BALANCE STILL WON'T CLOSE!"),
-        QStringLiteral("WHIRLED!"),
-        QStringLiteral("BUOYANCY!"),
-        QStringLiteral("DUST: ADVECTED!"),
-        QStringLiteral("SPINNING UP THE SPECTRUM!"),
-        QStringLiteral("TWISTED!"),
-        QStringLiteral("DUST DEVIL: OUTWITTED!"),
-        QStringLiteral("SENSIBLE HEAT, INSENSIBLE JUMP!"),
-        QStringLiteral("UPDRAFT, SANDY!"),
-        QStringLiteral("THE DESERT EXPRESS!"),
-        QStringLiteral("SWIRL!"),
-        QStringLiteral("HOT AIR RISES. SO DO YOU!")
-    };
-    return list;
-}
-
-const QStringList& mosquitoPops()
+const QStringList& midgePops()
 {
     static const QStringList list {
         QStringLiteral("SWATTED!"),
@@ -2088,15 +2090,15 @@ const QStringList& mosquitoPops()
         QStringLiteral("THE OPEN PATH THANKS YOU!"),
         QStringLiteral("WHINE SILENCED!"),
         QStringLiteral("A FIELD SEASON CLASSIC!"),
-        QStringLiteral("MOSQUITO: DESPIKED!"),
+        QStringLiteral("MIDGE: DESPIKED!"),
         QStringLiteral("SIGNAL STRENGTH: RESTORED!"),
         QStringLiteral("FLY-BY CANCELLED!"),
-        QStringLiteral("SWAMP RULES!"),
+        QStringLiteral("UNDERSTOREY RULES!"),
         QStringLiteral("NETTED!"),
         QStringLiteral("ONE DOWN, TEN THOUSAND TO GO!"),
         QStringLiteral("SCRATCH THAT!"),
         QStringLiteral("REPELLED!"),
-        QStringLiteral("THE MIRE WILL SEND MORE!")
+        QStringLiteral("THE CANOPY WILL SEND MORE!")
     };
     return list;
 }
@@ -2128,33 +2130,6 @@ const QStringList& fallPops()
     return list;
 }
 
-const QStringList& firePops()
-{
-    static const QStringList list {
-        QStringLiteral("SCORCHED!"),
-        QStringLiteral("HOT FOOT!"),
-        QStringLiteral("FIRE SEASON!"),
-        QStringLiteral("COMBUSTION FLUX!"),
-        QStringLiteral("A CO2 SOURCE, PERSONALLY!"),
-        QStringLiteral("BURNT!"),
-        QStringLiteral("SMOKE IN THE ANALYSER!"),
-        QStringLiteral("TOO HOT!"),
-        QStringLiteral("BIOMASS BURNING!"),
-        QStringLiteral("BLACK CARBON!"),
-        QStringLiteral("SINGED!"),
-        QStringLiteral("FIREBREAK MISSED!"),
-        QStringLiteral("CHARRED!"),
-        QStringLiteral("PYROGENIC!"),
-        QStringLiteral("HEAT FLUX: EXCESSIVE!"),
-        QStringLiteral("SENSIBLE HEAT: VERY SENSIBLE!"),
-        QStringLiteral("FEET: TOASTED!"),
-        QStringLiteral("THE SAVANNA BITES!"),
-        QStringLiteral("JUMP THE FLAMES NEXT TIME!"),
-        QStringLiteral("THAT WAS THE FIRE SEASON!")
-    };
-    return list;
-}
-
 const QStringList& icePops()
 {
     static const QStringList list {
@@ -2175,154 +2150,143 @@ const QStringList& icePops()
         QStringLiteral("GLIDE PATH!"),
         QStringLiteral("BRAKES: OPTIONAL!"),
         QStringLiteral("FROST HEAVE!"),
-        QStringLiteral("THE ACTIVE LAYER IS NOT ACTIVE!"),
-        QStringLiteral("PERMAFROST, SURFACE EDITION!"),
+        QStringLiteral("THE PISTE IS THAT WAY!"),
+        QStringLiteral("SWISS SKATING CHAMPIONSHIPS!"),
         QStringLiteral("STOPPING DISTANCE: GENEROUS!")
     };
     return list;
 }
 
-// the first sight of a site's own danger in a level, four for each site
-const QStringList& dangerBanners(int kind)
+// the first sight of a danger in a level, four for each
+const QStringList& dangerBanners(int danger)
 {
-    static const QList<QStringList> lines {
-        {   // forest
+    static const std::array<QStringList, DangerCount> lines { {
+        {   // cones and beechnuts
             QStringLiteral("THE CANOPY IS SHEDDING"),
             QStringLiteral("CONES INCOMING: WATCH FOR SHADOWS"),
-            QStringLiteral("LITTERFALL SEASON"),
+            QStringLiteral("BEECHNUT SEASON"),
             QStringLiteral("MIND THE SHADOWS UNDER THE TREES")
         },
-        {   // grassland
-            QStringLiteral("COWS IN THE FOOTPRINT"),
-            QStringLiteral("THE HERD IS GRAZING THE FETCH"),
-            QStringLiteral("LIVESTOCK ON THE PLOT"),
-            QStringLiteral("MIND THE COWS")
-        },
-        {   // wetland
-            QStringLiteral("MOSQUITO SWARMS"),
-            QStringLiteral("THE MIRE IS BUZZING"),
-            QStringLiteral("SWARMS AT DUSK"),
-            QStringLiteral("BRING THE NET")
-        },
-        {   // cropland
-            QStringLiteral("TRACTOR IN THE FOOTPRINT"),
-            QStringLiteral("MANAGEMENT EVENT IN PROGRESS"),
-            QStringLiteral("THE FARMER IS MOWING TODAY"),
-            QStringLiteral("HEAVY MACHINERY AHEAD")
-        },
-        {   // tundra
-            QStringLiteral("ICE ON THE TRACE"),
-            QStringLiteral("SLIPPERY GROUND AHEAD"),
-            QStringLiteral("THE MELTWATER HAS FROZEN"),
-            QStringLiteral("ICE PATCHES: LOW GRIP")
-        },
-        {   // savanna
-            QStringLiteral("GRASS FIRES"),
-            QStringLiteral("FIRE SEASON: JUMP THE FLAMES"),
-            QStringLiteral("THE DRY SEASON IS BURNING"),
-            QStringLiteral("SMOKE ON THE HORIZON")
-        },
-        {   // mountain
+        {   // rockfall
             QStringLiteral("ROCKFALL"),
             QStringLiteral("LOOSE ROCK ABOVE: WATCH FOR SHADOWS"),
             QStringLiteral("THE SCREE IS MOVING"),
             QStringLiteral("FALLING ROCKS AHEAD")
         },
-        {   // desert
-            QStringLiteral("DUST DEVILS"),
-            QStringLiteral("WHIRLWINDS ON THE FLATS"),
-            QStringLiteral("CONVECTION IS SPINNING UP"),
-            QStringLiteral("SAND IN THE AIR")
+        {   // ice
+            QStringLiteral("ICE ON THE TRACE"),
+            QStringLiteral("SLIPPERY GROUND AHEAD"),
+            QStringLiteral("THE MELTWATER HAS FROZEN"),
+            QStringLiteral("ICE PATCHES: LOW GRIP")
+        },
+        {   // midges
+            QStringLiteral("MIDGES UNDER THE CANOPY"),
+            QStringLiteral("THE UNDERSTOREY IS BUZZING"),
+            QStringLiteral("SWARMS AT DUSK"),
+            QStringLiteral("BRING THE NET")
+        },
+        {   // cows
+            QStringLiteral("COWS IN THE FOOTPRINT"),
+            QStringLiteral("THE HERD IS GRAZING THE FETCH"),
+            QStringLiteral("LIVESTOCK ON THE PLOT"),
+            QStringLiteral("MIND THE COWS")
+        },
+        {   // tractors and mowers
+            QStringLiteral("TRACTOR IN THE FOOTPRINT"),
+            QStringLiteral("MANAGEMENT EVENT IN PROGRESS"),
+            QStringLiteral("THE FARMER IS MOWING TODAY"),
+            QStringLiteral("HEAVY MACHINERY AHEAD")
         }
-    };
-    return lines.at(std::clamp(kind, 0, static_cast<int>(lines.size()) - 1));
+    } };
+    return lines.at(std::clamp(danger, 0, DangerCount - 1));
 }
 
+// a line on the level card for each site, eight each
 const QStringList& siteLines(int kind)
 {
-    static const QList<QStringList> lines {
-        {   // forest
-            QStringLiteral("Tall trees, deep valleys of daytime uptake, and a canopy full of storage."),
-            QStringLiteral("The forest breathes in by day and out by night. Mind the walls."),
-            QStringLiteral("Somewhere above the canopy, a sonic is counting eddies."),
+    static const std::array<QStringList, SiteCount> lines { {
+        {   // Laegeren
+            QStringLiteral("A 47 m tower above beech and fir on the L\u00e4geren ridge. Up you go."),
+            QStringLiteral("Mixed forest on a steep Jura slope: beech, fir, ash, and a lot of storage."),
+            QStringLiteral("The fog sits in the valley below. The fluxes are above it, and so are you."),
+            QStringLiteral("Measured since 2004, and every half-hour of it wanted back."),
+            QStringLiteral("The beeches breathe in by day and out by night. Mind the walls."),
+            QStringLiteral("Somebody from the WSL is counting trees. You are counting half-hours."),
             QStringLiteral("Roughness length: considerable. Spikes: plentiful."),
-            QStringLiteral("The tower rises above the trees. So should you."),
-            QStringLiteral("Woodpeckers have been at the cables again."),
-            QStringLiteral("The canopy decouples at night. The puffs of CO2 do not."),
-            QStringLiteral("A forest week: big swings, tall needles, few gusts.")
+            QStringLiteral("Steep ridge, deep valleys of uptake, tall needles.")
         },
-        {   // grassland
-            QStringLiteral("Open grass, wide skies, and a lot of Reviewer 2s grazing."),
-            QStringLiteral("Short canopy, long fetch, lively turbulence."),
-            QStringLiteral("The cows have been told to stay away from the tower. They have not listened."),
-            QStringLiteral("Mowing day changed everything. Watch the gaps."),
-            QStringLiteral("The footprint stretches for miles. So does the level."),
-            QStringLiteral("A grassland week: gusty afternoons and walking reviewers."),
-            QStringLiteral("The hay is cut, the fluxes are not."),
-            QStringLiteral("Flat terrain, honest fluxes, and wind from every side.")
+        {   // Davos
+            QStringLiteral("Spruce at 1639 m, and one of the longest flux records anywhere: since 1997."),
+            QStringLiteral("An ICOS Class 1 station. The standards are high, and so is the tower."),
+            QStringLiteral("Snow for half the year, spruce all year round."),
+            QStringLiteral("The spruce keeps its needles. It drops its cones instead."),
+            QStringLiteral("Cold nights, thin air, and the cold air draining down the valley."),
+            QStringLiteral("The cable car is running. The data should be too."),
+            QStringLiteral("A quarter of a century of CO2 fluxes, and this week still has gaps."),
+            QStringLiteral("Subalpine forest: big swings, tall needles, few gusts.")
         },
-        {   // wetland
-            QStringLiteral("Wet feet guaranteed. The methane bubbles are everywhere."),
-            QStringLiteral("The peat is deep, the gaps are deeper."),
-            QStringLiteral("Every pit seems to burp. That is ebullition."),
-            QStringLiteral("The boardwalk wobbles. So do the platforms."),
-            QStringLiteral("A wetland week: small uptake, many bubbles, mosquitoes."),
-            QStringLiteral("The water table is high, and so is the methane."),
-            QStringLiteral("Sphagnum underfoot, CH4 overhead."),
-            QStringLiteral("The mire keeps its carbon, mostly. Watch out for what it lets go.")
+        {   // Hoenggerberg
+            QStringLiteral("Young trees from near and far, planted to see what tomorrow's forest looks like."),
+            QStringLiteral("The Waldlabor's test plantation: four conifers, four broadleaves, one tower."),
+            QStringLiteral("The newest forest on the network. Everything is still being calibrated."),
+            QStringLiteral("The ETH campus is just over the hill. So is the coffee."),
+            QStringLiteral("Saplings in tree guards, and fluxes that grow every year."),
+            QStringLiteral("A forest still deciding what it wants to be."),
+            QStringLiteral("Close to the city, close to the lab, close to the deadline."),
+            QStringLiteral("The trees are short. The needles in the data are not.")
         },
-        {   // cropland
-            QStringLiteral("Rows of crops to the horizon, and a farmer who wants the tower moved."),
-            QStringLiteral("Huge uptake in the growing season, bare soil after harvest."),
-            QStringLiteral("The tractor drove through the footprint again."),
-            QStringLiteral("Fertiliser week. The fluxes are excited."),
-            QStringLiteral("A cropland week: management events and very deep valleys."),
-            QStringLiteral("The harvest is in. The data are not."),
-            QStringLiteral("Irrigation started on Tuesday. So did the gaps."),
-            QStringLiteral("The field was ploughed the day after the tower went up.")
-        },
-        {   // tundra
-            QStringLiteral("Permafrost below, endless light or endless dark above."),
-            QStringLiteral("The sun never quite sets here. Or never quite rises."),
-            QStringLiteral("Small fluxes, big wind, and a polar bear warning on the hut door."),
-            QStringLiteral("The active layer is thin. The battery is thinner."),
-            QStringLiteral("A tundra week: weak uptake, strong turbulence, snow in the air."),
-            QStringLiteral("The heater on the sonic is working overtime."),
-            QStringLiteral("Thaw slumps opened new gaps in the data."),
-            QStringLiteral("The nearest technician is a helicopter flight away.")
-        },
-        {   // savanna
-            QStringLiteral("Scattered trees, tall grass, and a wet season that changes everything."),
-            QStringLiteral("When the rains come, the uptake comes. Otherwise, dust."),
-            QStringLiteral("Hot afternoons, thermals everywhere. Hold jump."),
-            QStringLiteral("An elephant leaned on the tower. It is still mostly vertical."),
-            QStringLiteral("A savanna week: wet and green, or dry and still."),
-            QStringLiteral("Fire season left some gaps in the record."),
-            QStringLiteral("The termite mounds are taller than the sonic."),
-            QStringLiteral("The first rain of the season arrived with a flux pulse.")
-        },
-        {   // mountain
-            QStringLiteral("Steep slopes, thin air, and drainage flows every night."),
-            QStringLiteral("The cold air pours down the valley at night. So does the CO2."),
-            QStringLiteral("Complex terrain: the planar fit gave up."),
+        {   // Alp Weissenstein
+            QStringLiteral("Alpine pasture at 1978 m, by the ETH research station."),
+            QStringLiteral("The cows come up for the summer. The sonic stays all year."),
+            QStringLiteral("Limestone peaks all round, and loose rock on the slopes."),
+            QStringLiteral("A short growing season, so every half-hour counts."),
             QStringLiteral("Gusts off the ridge, snow on the peaks, puffs in the valley."),
-            QStringLiteral("A mountain week: strong winds, tall walls, advection everywhere."),
-            QStringLiteral("The tower is anchored to the rock. Hold on to something too."),
-            QStringLiteral("The cable car stopped running. The data did not."),
-            QStringLiteral("Katabatic winds tonight, anabatic tomorrow.")
+            QStringLiteral("Measured in summer campaigns from 2006, all year round since 2014."),
+            QStringLiteral("Complex terrain: the planar fit gave up."),
+            QStringLiteral("Thin air, steep slopes, and drainage flows every night.")
         },
-        {   // desert
-            QStringLiteral("Tiny fluxes, a nearly flat trace, and heat you can see."),
-            QStringLiteral("Sand on the sensors, sand in the logger, sand in the gaps."),
-            QStringLiteral("The strongest convection on the network. Thermals for days."),
-            QStringLiteral("It rains here once a year. This might be the week."),
-            QStringLiteral("A desert week: flat ground, fierce afternoons, sandy pits."),
-            QStringLiteral("The signal is small and the noise is not."),
-            QStringLiteral("Dust devils have been sighted near the tower."),
-            QStringLiteral("The energy balance does not close here either.")
+        {   // Chamau
+            QStringLiteral("Intensive grassland on the valley floor: six cuts a year, and a tower in the middle."),
+            QStringLiteral("Mowing day changed everything. Watch the gaps."),
+            QStringLiteral("Flat ground, lush grass, and the Rigi on the horizon."),
+            QStringLiteral("The silage is in. The data are not."),
+            QStringLiteral("Measured since 2005, cut since long before."),
+            QStringLiteral("A grassland week: gusty afternoons and walking reviewers."),
+            QStringLiteral("The mower drove through the footprint again."),
+            QStringLiteral("Slurry week. The nitrous oxide is excited.")
+        },
+        {   // Frueebuel
+            QStringLiteral("A pre-alpine meadow at 982 m, cut twice a year and grazed in the autumn."),
+            QStringLiteral("The cows have been told to stay away from the tower. They have not listened."),
+            QStringLiteral("Rolling hills, patches of forest, and an ETH research station."),
+            QStringLiteral("Short canopy, long fetch, lively turbulence."),
+            QStringLiteral("The fence is for the cows. The cows have other plans."),
+            QStringLiteral("Two cuts, one herd, and a lot of Reviewer 2s grazing."),
+            QStringLiteral("Rain from the west, fluxes from below."),
+            QStringLiteral("The hay is cut, the fluxes are not.")
+        },
+        {   // Oensingen
+            QStringLiteral("Arable land at the foot of the Jura, measured since 2003."),
+            QStringLiteral("Winter wheat, then something else: the crop rotation never stops."),
+            QStringLiteral("Huge uptake in the growing season, bare soil after the harvest."),
+            QStringLiteral("The tractor drove through the footprint again."),
+            QStringLiteral("Integrated production, integrated gaps."),
+            QStringLiteral("The harvest is in. The data are not."),
+            QStringLiteral("The field was ploughed the day after the tower went up."),
+            QStringLiteral("A cropland week: management events and very deep valleys.")
+        },
+        {   // Forel
+            QStringLiteral("A dairy farm's fields in Vaud: two years of grass, then maize and wheat."),
+            QStringLiteral("The cows eat what grows here. Some come to check on the tower."),
+            QStringLiteral("Rows of maize to the horizon, and the Alps behind them."),
+            QStringLiteral("The DONA project wants every half-hour. So do you."),
+            QStringLiteral("The newest cropland on the network. The farmer is still getting used to it."),
+            QStringLiteral("Fertiliser week. The fluxes are excited."),
+            QStringLiteral("Grass, maize, wheat, repeat."),
+            QStringLiteral("Silage today, data tomorrow.")
         }
-    };
-    return lines.at(std::clamp(kind, 0, static_cast<int>(lines.size()) - 1));
+    } };
+    return lines.at(std::clamp(kind, 0, SiteCount - 1));
 }
 
 // the first banner of a level, eight for each season
@@ -2368,26 +2332,6 @@ const QStringList& seasonLines(int season)
             QStringLiteral("WINTER: THE STABLE LAYER NEVER LEAVES"),
             QStringLiteral("WINTER: THE SHORTEST DAYS OF THE YEAR"),
             QStringLiteral("WINTER: DORMANT, BUT STILL GAPPY")
-        },
-        {   // wet season
-            QStringLiteral("WET SEASON: THE RAINS HAVE COME"),
-            QStringLiteral("WET SEASON: GREEN AND GROWING"),
-            QStringLiteral("WET SEASON: MIND THE SLIPPERY TRACE"),
-            QStringLiteral("WET SEASON: THE UPTAKE IS BACK"),
-            QStringLiteral("WET SEASON: STORMS EVERY AFTERNOON"),
-            QStringLiteral("WET SEASON: THE RIVERS ARE UP"),
-            QStringLiteral("WET SEASON: THE GRASS IS TALLER THAN YOU"),
-            QStringLiteral("WET SEASON: THE FLUX PULSE IS OVER, THE FLUX IS NOT")
-        },
-        {   // dry season
-            QStringLiteral("DRY SEASON: DUST AND STILLNESS"),
-            QStringLiteral("DRY SEASON: ALMOST NO UPTAKE"),
-            QStringLiteral("DRY SEASON: THE GRASS HAS GONE BROWN"),
-            QStringLiteral("DRY SEASON: FIRE RISK HIGH"),
-            QStringLiteral("DRY SEASON: HOT DAYS, COLD NIGHTS"),
-            QStringLiteral("DRY SEASON: THE TREES ARE WAITING"),
-            QStringLiteral("DRY SEASON: NOT A CLOUD IN SIGHT"),
-            QStringLiteral("DRY SEASON: THE SOIL IS CRACKED")
         }
     };
     return lines.at(std::clamp(season, 0, static_cast<int>(lines.size()) - 1));
@@ -2583,7 +2527,7 @@ const QList<RankTier>& rankTiers()
             QStringLiteral("Tower Base Camper"),
             QStringLiteral("Cable Tangler"),
             QStringLiteral("Sandwich Courier"),
-            QStringLiteral("Mosquito Bait"),
+            QStringLiteral("Midge Bait"),
             QStringLiteral("Apprentice of the Fluxes"),
             QStringLiteral("Hard Hat Model")
           },
@@ -2978,7 +2922,7 @@ FluxRunner::FluxRunner(QWidget* parent) :
     blockCoins_(0),
     spec_(specFor(1)),
     level_(1),
-    site_(Forest),
+    site_(Laegeren),
     seasonIndex_(Summer),
     modifiers_(0),
     seasonFactor_(1.0),
@@ -3167,6 +3111,30 @@ void FluxRunner::startRun(int figure)
     startLevel(1);
 }
 
+void FluxRunner::setSiteChoice(int site)
+{
+    siteChoice_ = (site >= 0 && site < SiteCount) ? site : -1;
+}
+
+int FluxRunner::siteCount()
+{
+    return SiteCount;
+}
+
+QString FluxRunner::siteName(int site)
+{
+    return (site >= 0 && site < SiteCount) ? QString::fromUtf8(sites().at(site).name) : QString();
+}
+
+QString FluxRunner::siteLabel(int site)
+{
+    if (site < 0 || site >= SiteCount)
+        return QString();
+    const Site& s = sites().at(site);
+    return QStringLiteral("%1 \u00b7 %2 \u00b7 %3").arg(QString::fromUtf8(s.name), QString::fromLatin1(s.code),
+                                                      QString::fromLatin1(s.cover));
+}
+
 void FluxRunner::nextLevel()
 {
     startLevel(level_ + 1);
@@ -3175,6 +3143,7 @@ void FluxRunner::nextLevel()
 void FluxRunner::resumeRun(const RunCheckpoint &cp)
 {
     figure_ = std::clamp(cp.figure, 0, FIGURE_COUNT - 1);
+    setSiteChoice(cp.site);
     lives_ = START_LIVES;
     score_ = cp.score;
     levelsCleared_ = cp.levelsCleared;
@@ -3260,10 +3229,24 @@ void FluxRunner::startLevel(int level)
     announce(pickFresh(seasonLines(seasonIndex_)), ICE);
     bannerAge_ = -cardDuration_;    // shown once the card has gone
 
+    // the trace's usual height: the backdrop's forest floor stands there, and
+    // the ETH building above it
+    std::vector<qreal> tops;
+    for (const auto& bar : bars_)
+    {
+        if (!bar.gap && std::isfinite(bar.top))
+            tops.push_back(bar.top);
+    }
+    if (!tops.empty())
+    {
+        std::nth_element(tops.begin(), tops.begin() + tops.size() / 2, tops.end());
+        groundLine_ = tops[tops.size() / 2];
+    }
+
     // where this level began, to carry on from later
     checkpoint_ = { level_, score_, levelsCleared_, runCoins_, runTotalCoins_, runDefeated_,
                     runGaps_, runLivesLost_, runSeconds_, qualitySum_, qualityWeight_,
-                    firstSite_, figure_ };
+                    firstSite_, figure_, siteChoice_ };
     emit levelStarted();
 
     setFocus(Qt::OtherFocusReason);
@@ -3393,28 +3376,34 @@ void FluxRunner::drawSetting()
     modifiers_ = 0;
     modifierNames_.clear();
     const int wanted = level_ >= 10 ? 2 : (level_ >= 7 ? 1 : 0);
+    const bool foggable = siteChoice_ < 0 || lowland(sites().at(siteChoice_));
     while (static_cast<int>(modifierNames_.size()) < wanted)
     {
         const auto& modifier = MODIFIERS.at(QRandomGenerator::global()->bounded(
             static_cast<int>(MODIFIERS.size())));
-        if (modifiers_ & modifier.first)
+        if ((modifiers_ & modifier.first) || (modifier.first == Hochnebel && !foggable))
             continue;
         modifiers_ |= modifier.first;
         modifierNames_ << QString::fromLatin1(modifier.second);
     }
 
-    // the site, the date, and what the date means there
-    site_ = (modifiers_ & PolarNight) ? Tundra
-                                      : QRandomGenerator::global()->bounded(static_cast<int>(sites().size()));
+    // the site, the player's or on the tour any, and under the Hochnebel a
+    // lowland one in winter; at Laegeren and Davos now and then the
+    // sub-canopy station
+    if (siteChoice_ >= 0)
+        site_ = siteChoice_;
+    else
+        do
+            site_ = QRandomGenerator::global()->bounded(static_cast<int>(SiteCount));
+        while ((modifiers_ & Hochnebel) && !lowland(sites().at(site_)));
     const Site& site = sites().at(site_);
-    firstDoy_ = (modifiers_ & PolarNight) ? wrapDoy(between(345, 375)) : between(1, 365);
+    subCanopy_ = site.underCode != nullptr && chance(1.0 / 3.0);
+    firstDoy_ = (modifiers_ & Hochnebel) ? wrapDoy(between(335, 410)) : between(1, 365);
     const int fromPeak = std::abs(firstDoy_ - site.seasonPeak);
     const int distance = std::min(fromPeak, 365 - fromPeak);
     seasonFactor_ = site.seasonFloor + (1.0 - site.seasonFloor)
                     * std::exp(-std::pow(distance / static_cast<qreal>(site.seasonWidth), 2));
-    if (site.wetAndDry)
-        seasonIndex_ = seasonFactor_ > 0.4 ? WetSeason : DrySeason;
-    else if (firstDoy_ >= 60 && firstDoy_ < 152)
+    if (firstDoy_ >= 60 && firstDoy_ < 152)
         seasonIndex_ = Spring;
     else if (firstDoy_ >= 152 && firstDoy_ < 244)
         seasonIndex_ = Summer;
@@ -3424,18 +3413,30 @@ void FluxRunner::drawSetting()
         seasonIndex_ = Winter;
     season_ = QString::fromLatin1(SEASON_NAMES.at(seasonIndex_));
     const qreal dayLength = std::clamp(
-        12.0 + site.dayAmplitude * std::cos(2.0 * PI * (firstDoy_ - 172) / 365.0), 5.0, 20.0);
+        12.0 + DAY_AMPLITUDE * std::cos(2.0 * PI * (firstDoy_ - 172) / 365.0), 5.0, 20.0);
     sunrise_ = 12.0 - dayLength / 2.0;
     sunset_ = 12.0 + dayLength / 2.0;
-    snowy_ = site.snowy && (seasonIndex_ == Winter || (site_ == Tundra && seasonFactor_ < 0.5));
+    // snow: high up in winter and at either end of it, lower down in some winters
+    if (site.altitude > 900)
+        snowy_ = seasonIndex_ == Winter || (alpine(site) && seasonFactor_ < 0.35);
+    else
+        snowy_ = seasonIndex_ == Winter && ((modifiers_ & Hochnebel) || chance(0.5));
 
-    // a name and a code, as on the network's map
-    const QString stem = pickFresh(placeStems());
-    siteName_ = stem + QLatin1Char(' ') + pickAny(site.suffixes);
-    siteCode_ = pickAny(site.countries) + QLatin1Char('-') + QString(stem).remove(QLatin1Char(' ')).left(3);
+    // its name and code, as on the network's map
+    siteName_ = QString::fromUtf8(site.name);
+    siteCode_ = QString::fromLatin1(subCanopy_ ? site.underCode : site.code);
+    if (subCanopy_)
+        siteName_ += QStringLiteral(", sub-canopy");
 
     // how long, and from what time of day: the first level in daylight
     dataSlots_ = between(spec_.minSlots, spec_.maxSlots);
+
+    // the ETH main building on the horizon about once a level, and in the
+    // forest now and then Globi: each passed somewhere in the middle
+    const qreal levelWidth = (LEAD + dataSlots_) * BAR_W;
+    ethX_ = chance(0.85) ? 0.15 * uniform(0.2, 0.8) * levelWidth + 0.5 * viewWidth() : -1.0;
+    const bool forest = site_ == Laegeren || site_ == Davos || site_ == Hoenggerberg;
+    globiX_ = forest && chance(0.7) ? FOREST_PARALLAX * uniform(0.15, 0.85) * levelWidth + 0.6 * viewWidth() : -1.0;
     const int sunriseSlot = qRound(sunrise_ * 2.0);
     const int sunsetSlot = qRound(sunset_ * 2.0);
     if (modifiers_ & NightShift)
@@ -3449,7 +3450,7 @@ void FluxRunner::drawSetting()
 
     // the weather of the week
     const qreal draw = uniform(0.0, 1.0);
-    weather_ = draw < 0.3 ? 0 : (draw < 0.75 ? 1 : 2);
+    weather_ = (modifiers_ & Hochnebel) ? 2 : (draw < 0.3 ? 0 : (draw < 0.75 ? 1 : 2));
     weatherName_ = QString::fromLatin1(WEATHER_NAMES.at(weather_));
     const int days = (dataSlots_ + startSlot_ + 47) / 48;
     frontDay_ = chance(0.3) ? between(0, days - 1) : -1;
@@ -3631,6 +3632,12 @@ bool FluxRunner::raining(qreal x) const
     return false;
 }
 
+// ice on the ground: high up, when it snows
+bool FluxRunner::icyGround() const
+{
+    return snowy_ && alpine(sites().at(site_));
+}
+
 int FluxRunner::patchAt(qreal x) const
 {
     const int c = columnOf(x);
@@ -3705,7 +3712,7 @@ bool FluxRunner::generateLevel(bool hazards)
     // half-hourly NEE through the site's season: daytime uptake under the
     // week's cloud, respiration that follows the time of year, noisier nights
     const qreal warmth = 0.5 + 0.5 * std::cos(2.0 * PI * (firstDoy_ - 200) / 365.0);
-    const qreal respirationBase = site.respiration * (0.4 + 0.6 * (site.wetAndDry ? seasonFactor_ : warmth));
+    const qreal respirationBase = site.respiration * (0.4 + 0.6 * warmth);
     const qreal cloudLow = weather_ == 0 ? 0.85 : (weather_ == 1 ? 0.4 : 0.3);
     const qreal cloudHigh = weather_ == 2 ? 0.6 : 1.0;
     const qreal cloudStep = weather_ == 0 ? 0.03 : (weather_ == 1 ? 0.06 : 0.08);
@@ -3930,39 +3937,32 @@ bool FluxRunner::generateLevel(bool hazards)
         reserve(c0, c0 + length - 1);
     }
 
-    // ice on the tundra, and in the dry season fire in the savanna's grass:
-    // on free ground only, a pad clear of every pit and wall, so that no
-    // take-off is ever made from either; fire is never wider than a hop
-    const bool icy = site_ == Tundra;
-    const bool burning = site_ == Savanna && seasonIndex_ == DrySeason;
-    if (hazards && (icy || burning))
+    // ice high up when it snows: on free ground only, a pad clear of every
+    // pit and wall, so that no take-off is ever made from it
+    if (hazards && icyGround())
     {
         const int wanted = count(spec_.dangersPer100, site.dangers);
         for (int attempt = 0; attempt < 400 && patches_.size() < wanted; ++attempt)
         {
             const int c0 = LEAD + between(20, data - 16);
-            const int width = icy ? between(2, 6) : between(1, 2);
+            const int width = between(2, 6);
             if (!isFree(c0 - spec_.pad, c0 + width - 1 + spec_.pad))
                 continue;
             const int index = static_cast<int>(patches_.size());
             for (int c = c0; c < c0 + width; ++c)
                 bars_[c].patch = index;
-            patches_.append({ c0, c0 + width - 1, burning, false });
+            patches_.append({ c0, c0 + width - 1, false });
             reserve(c0, c0 + width - 1);
         }
     }
 
-    // showers, out of the turbulence zones: the site, the season and the
-    // week's weather decide how many; a desert has a flash storm at most
+    // showers, out of the turbulence zones: the site and the week's weather
+    // decide how many
     qreal showerScale = site.showers * (weather_ == 2 ? 1.3 : (weather_ == 0 ? 0.7 : 1.0));
-    if (site.wetAndDry)
-        showerScale *= 0.3 + 1.4 * seasonFactor_;
     if (modifiers_ & StormWeek)
         showerScale *= 2.0;
-    int showerCount = std::min(qRound(between(spec_.showersMin, spec_.showersMax) * showerScale), 6);
-    if (site_ == Desert)
-        showerCount = chance(0.4) ? 1 : 0;
-    if (frontDay_ >= 0 && site_ != Desert)
+    const int showerCount = std::min(qRound(between(spec_.showersMin, spec_.showersMax) * showerScale), 6);
+    if (frontDay_ >= 0)
     {
         // the front's own shower, in its daytime
         const int start = frontDay_ * 48 - startSlot_ + 22;
@@ -4390,10 +4390,10 @@ void FluxRunner::placeThings()
         ++puffs;
     }
 
-    // the site's own danger: a cone or a rock above plain ground, a cow, a
-    // tractor or a dust devil on a stretch of its own, a swarm from dusk to
-    // dawn; ice and fire are already part of the ground
-    if (site_ == Tundra || site_ == Savanna)
+    // the site's own danger: a cone, a beechnut or a rock above plain
+    // ground, a cow or a tractor on a stretch of its own, under the canopy a
+    // swarm of midges from dusk to dawn; ice is already part of the ground
+    if (icyGround())
         return;
     const int dangerCount = std::max(qRound(spec_.dangersPer100 * data / 100.0 * site.dangers), 0);
     auto add = [this](FoeKind kind, const QPointF& feet, qreal halfW, qreal height, bool grounded,
@@ -4417,31 +4417,40 @@ void FluxRunner::placeThings()
         const qreal x = c * BAR_W + BAR_W / 2;
         const qreal top = bars_.at(c).top;
         const qreal sun = sunElevation(hourOfSlot(c - LEAD));
-        if (site_ == Forest || site_ == Mountain)
+        const SiteKind kind = static_cast<SiteKind>(site_);
+        switch (kind)
         {
-            if (!flat(c - 2, 5))
-                continue;
-            const bool rock = site_ == Mountain;
-            add(FoeKind::Faller, QPointF(x, top), rock ? 9.0 : 6.0, rock ? 18.0 : 14.0, false, FALL_WARNING_S);
-        }
-        else if (site_ == Wetland)
-        {
-            if (sun > 0.15)
-                continue;
-            for (int i = 0; i < 3; ++i)
-                add(FoeKind::Mosquito, QPointF(x + 16.0 * i, top - 70.0 - 14.0 * i), 6.0, 10.0, false,
-                    uniform(0.0, 2.0 * PI));
-        }
-        else
-        {
-            if (!flat(c - 2, 6) || !clearAhead(c - 4, 8) || (site_ == Desert && sun <= 0.0))
-                continue;
-            if (site_ == Grassland)
-                add(FoeKind::Cow, QPointF(x, top), 16.0, 26.0, true, 0.0);
-            else if (site_ == Cropland)
-                add(FoeKind::Tractor, QPointF(x, top), 20.0, 30.0, true, 0.0);
-            else
-                add(FoeKind::DustDevil, QPointF(x, top), 10.0, 52.0, true, 0.0);
+            case Laegeren:
+            case Davos:
+            case Hoenggerberg:
+            case AlpWeissenstein:
+            {
+                if (subCanopy_ && sun <= 0.15)
+                {
+                    for (int i = 0; i < 3; ++i)
+                        add(FoeKind::Midge, QPointF(x + 16.0 * i, top - 70.0 - 14.0 * i), 6.0, 10.0, false,
+                            uniform(0.0, 2.0 * PI));
+                    break;
+                }
+                if (!flat(c - 2, 5))
+                    continue;
+                const bool rock = kind == AlpWeissenstein;
+                add(FoeKind::Faller, QPointF(x, top), rock ? 9.0 : 6.0, rock ? 18.0 : 14.0, false, FALL_WARNING_S);
+                break;
+            }
+            case Chamau:
+            case Fruebuel:
+            case Oensingen:
+            case Forel:
+                if (!flat(c - 2, 6) || !clearAhead(c - 4, 8))
+                    continue;
+                if (kind == Fruebuel || kind == Forel)
+                    add(FoeKind::Cow, QPointF(x, top), 16.0, 26.0, true, 0.0);
+                else
+                    add(FoeKind::Tractor, QPointF(x, top), 20.0, 30.0, true, 0.0);
+                break;
+            case SiteCount:
+                break;
         }
         taken.append(c);
     }
@@ -4766,27 +4775,20 @@ void FluxRunner::step(qreal dt)
         }
     }
 
-    // the site's own ground: named as it comes into view, ice to slide on,
-    // fire to keep out of
+    // ice to slide on, named as it comes into view
     for (int i = 0; i < patches_.size() && !dangerAnnounced_; ++i)
     {
         if (patches_.at(i).start * BAR_W < cameraX_ + 0.8 * viewWidth())
-            noticeDanger();
+            noticeDanger(DangerIce);
     }
     const int patch = patchAt(x);
     if (patch >= 0 && player_.grounded)
     {
         Patch& here = patches_[patch];
-        if (!here.fire && !here.announced)
+        if (!here.announced)
         {
             here.announced = true;
             addPop(QPointF(x, player_.feet.y() - 80.0), pickFresh(icePops()), ICE);
-        }
-        if (here.fire && invulnerable_ <= 0.0 && coffee_ <= 0.0)
-        {
-            hurt(pickFresh(firePops()));
-            if (state_ != State::Running)
-                return;
         }
     }
     const qreal night = nightAt(x);
@@ -4966,7 +4968,7 @@ void FluxRunner::updatePlayer(qreal dt)
 
     // wet bars: less grip to start, turn and stop; ice, still less
     const int patch = b.grounded ? patchAt(b.feet.x()) : -1;
-    const bool icy = patch >= 0 && !patches_.at(patch).fire;
+    const bool icy = patch >= 0;
     const bool wet = icy || (b.grounded && raining(b.feet.x()));
     const qreal grip = icy ? ICE_GRIP : (wet ? RAIN_GRIP : 1.0);
     const qreal maxRun = MAX_RUN * (coffee_ > 0.0 ? 1.2 : 1.0);
@@ -5188,8 +5190,14 @@ void FluxRunner::updateFoes(qreal dt)
                 continue;
             }
             foe.active = true;
-            if (foe.kind != FoeKind::Reviewer && foe.kind != FoeKind::Bubble && foe.kind != FoeKind::Puff)
-                noticeDanger();
+            if (foe.kind == FoeKind::Faller)
+                noticeDanger(site_ == AlpWeissenstein ? DangerRocks : DangerCones);
+            else if (foe.kind == FoeKind::Midge)
+                noticeDanger(DangerMidges);
+            else if (foe.kind == FoeKind::Cow)
+                noticeDanger(DangerCows);
+            else if (foe.kind == FoeKind::Tractor)
+                noticeDanger(DangerTractor);
             if (foe.kind == FoeKind::Tractor)
                 addPop(QPointF(std::min(foe.body.feet.x(), viewRight - 40.0), foe.body.feet.y() - 44.0),
                        QStringLiteral("HONK!"), AMBER);
@@ -5201,15 +5209,10 @@ void FluxRunner::updateFoes(qreal dt)
             case FoeKind::Reviewer:
             case FoeKind::Cow:
             case FoeKind::Tractor:
-            case FoeKind::DustDevil:
             {
-                const qreal speed = foe.kind == FoeKind::Cow       ? COW_SPEED
-                                  : foe.kind == FoeKind::Tractor   ? std::min(1.7 * spec_.reviewerSpeed, CAP_TRACTOR_SPEED)
-                                  : foe.kind == FoeKind::DustDevil ? std::min(0.85 * spec_.reviewerSpeed, CAP_DUST_DEVIL_SPEED)
-                                                                   : spec_.reviewerSpeed;
-                // a dust devil wanders as it pleases
-                if (foe.kind == FoeKind::DustDevil && chance(0.4 * dt))
-                    foe.facing = -foe.facing;
+                const qreal speed = foe.kind == FoeKind::Cow     ? COW_SPEED
+                                  : foe.kind == FoeKind::Tractor ? std::min(1.7 * spec_.reviewerSpeed, CAP_TRACTOR_SPEED)
+                                                                 : spec_.reviewerSpeed;
                 b.vel.setX(foe.facing * speed);
                 b.vel.setY(std::min(b.vel.y() + G_FALL * dt, FALL_MAX));
                 const Move move = moveBody(b, dt, STEP_UP);
@@ -5263,7 +5266,7 @@ void FluxRunner::updateFoes(qreal dt)
                     b.feet.ry() += (ground - 41.0 - b.feet.y()) * std::min(1.0, 3.0 * dt);
                 break;
             }
-            case FoeKind::Mosquito:
+            case FoeKind::Midge:
             {
                 // after the player, never faster than half a run, each of the
                 // swarm wobbling round a point of its own
@@ -5295,7 +5298,7 @@ void FluxRunner::updateFoes(qreal dt)
                     // landed: a cone breaks up, a rock lies a moment
                     b.feet.setY(ground);
                     foe.defeated = true;
-                    foe.squash = site_ == Mountain ? 1.0 : 0.3;
+                    foe.squash = site_ == AlpWeissenstein ? 1.0 : 0.3;
                     if (std::abs(b.feet.x() - player_.feet.x()) < 4.0 * BAR_W)
                         addPop(QPointF(b.feet.x(), ground - 30.0), pickFresh(fallPops()), AMBER);
                 }
@@ -5491,19 +5494,16 @@ void FluxRunner::touchFoes(qreal previousFeet)
         }
 
         // from above, falling: a stomp, and each one before landing is worth
-        // more; a cow, a tractor or a dust devil throws you back up unbeaten,
+        // more; a cow or a tractor throws you back up unbeaten,
         // and a falling cone or rock is no place to land
         const qreal top = b.feet.y() - b.height;
         const bool fromAbove = player_.vel.y() > 0.0 && previousFeet <= top + 6.0;
-        if (fromAbove && (foe.kind == FoeKind::Cow || foe.kind == FoeKind::Tractor
-                          || foe.kind == FoeKind::DustDevil))
+        if (fromAbove && (foe.kind == FoeKind::Cow || foe.kind == FoeKind::Tractor))
         {
             const bool high = foe.kind != FoeKind::Tractor || (held_ & KeyJump);
             player_.vel.setY(-(high ? STOMP_HELD_V : STOMP_V));
             player_.grounded = false;
-            const QStringList& pool = foe.kind == FoeKind::Cow     ? cowPops()
-                                    : foe.kind == FoeKind::Tractor ? tractorPops()
-                                                                   : dustDevilPops();
+            const QStringList& pool = foe.kind == FoeKind::Cow ? cowPops() : tractorPops();
             addPop(QPointF(b.feet.x(), top - 8.0), pickFresh(pool), ICE);
             continue;
         }
@@ -5513,7 +5513,7 @@ void FluxRunner::touchFoes(qreal previousFeet)
             ++stompChain_;
             const QStringList& pool = foe.kind == FoeKind::Reviewer ? reviewerPops()
                                     : foe.kind == FoeKind::Bubble   ? bubblePops()
-                                    : foe.kind == FoeKind::Mosquito ? mosquitoPops()
+                                    : foe.kind == FoeKind::Midge    ? midgePops()
                                                                     : advectionPops();
             defeat(foe, points, pickFresh(pool));
             player_.vel.setY(-((held_ & KeyJump) ? STOMP_HELD_V : STOMP_V));
@@ -5572,7 +5572,7 @@ void FluxRunner::bumpBlock(int index)
     if (item == Item::Hat && power_ != Power::Small)
         item = Item::Filter;
     pickups_.append({ item, { QPointF(top.x(), top.y() + 18.0), QPointF(), 9.0, 18.0, true },
-                      0.0, 1, siteHat() });
+                      0.0, 1, randomHat() });
     block.used = true;
     sound("item_appears");
 }
@@ -5755,13 +5755,13 @@ void FluxRunner::togglePause()
     update();
 }
 
-void FluxRunner::noticeDanger()
+void FluxRunner::noticeDanger(int danger)
 {
     // the site's own danger is named the first time it shows in a level
     if (dangerAnnounced_)
         return;
     dangerAnnounced_ = true;
-    announce(pickFresh(dangerBanners(site_)), AMBER);
+    announce(pickFresh(dangerBanners(danger)), AMBER);
 }
 
 void FluxRunner::addPop(const QPointF &world, const QString &text, const QColor &color)
@@ -6063,6 +6063,8 @@ void FluxRunner::paintSky(QPainter &p) const
     gradient.setColorAt(0.0, sky.darker(115));
     gradient.setColorAt(1.0, sky.lighter(125));
     p.fillRect(play, gradient);
+    if (modifiers_ & Hochnebel)
+        return;
     if (night > 0.05)
     {
         p.setPen(Qt::NoPen);
@@ -6122,6 +6124,17 @@ void FluxRunner::paintParallax(QPainter &p) const
         }
     }
 
+    // the Hochnebel: a low grey lid over everything
+    if (modifiers_ & Hochnebel)
+    {
+        QLinearGradient lid(0, 0, 0, 0.55 * PLAY_HEIGHT);
+        const QColor grey = mix(QColor(160, 164, 168), QColor(30, 34, 46), night);
+        lid.setColorAt(0.0, QColor(grey.red(), grey.green(), grey.blue(), 250));
+        lid.setColorAt(0.7, QColor(grey.red(), grey.green(), grey.blue(), 170));
+        lid.setColorAt(1.0, QColor(grey.red(), grey.green(), grey.blue(), 0));
+        p.fillRect(QRectF(0, 0, w, 0.55 * PLAY_HEIGHT), lid);
+    }
+
     paintNearScenery(p, night);
 
     // distant flux towers, a red light at the top at night
@@ -6130,7 +6143,7 @@ void FluxRunner::paintParallax(QPainter &p) const
     for (qreal tower = std::floor(shift2 / 900.0) * 900.0; tower < shift2 + w + 900.0; tower += 900.0)
     {
         const qreal x = tower - shift2 + 300.0;
-        const qreal base = PLAY_HEIGHT - 140.0;
+        const qreal base = std::min(PLAY_HEIGHT - 140.0, groundLine_ - 8.0);
         p.setPen(QPen(lattice, 1.2));
         p.drawLine(QPointF(x - 3, base), QPointF(x - 1, base - 110));
         p.drawLine(QPointF(x + 3, base), QPointF(x + 1, base - 110));
@@ -6143,81 +6156,113 @@ void FluxRunner::paintParallax(QPainter &p) const
             p.drawEllipse(QPointF(x, base - 112), 2.2, 2.2);
         }
     }
+
+    // at Laegeren and Davos the run goes through the forest; at Hoenggerberg
+    // Globi has the young plantation to himself
+    if (site_ == Laegeren || site_ == Davos)
+        paintForest(p, night);
+    else if (site_ == Hoenggerberg)
+        paintGlobi(p, night);
 }
 
 void FluxRunner::paintFarScenery(QPainter &p, qreal night) const
 {
-    // the far horizon: what kind of place this is, seen from a long way off
+    // the far horizon: the country round the site, seen from a long way off
     const qreal w = viewWidth();
     const qreal shift = cameraX_ * 0.15;
-    const qreal base = PLAY_HEIGHT - 165.0;
-    QColor colour = mix(sites().at(site_).hills, sky_, 0.3);
-    if (snowy_)
-        colour = mix(colour, QColor(235, 240, 248), 0.45);
-    colour = mix(colour, QColor(20, 28, 45), night);
+    const qreal base = std::min(PLAY_HEIGHT - 165.0, groundLine_ - 40.0);
+    const SiteKind kind = static_cast<SiteKind>(site_);
+    auto haze = [&](const QColor& c, qreal toSky)
+    {
+        QColor out = mix(c, sky_, toSky);
+        if (snowy_)
+            out = mix(out, QColor(235, 240, 248), 0.45);
+        return mix(out, QColor(20, 28, 45), night);
+    };
+    const QColor colour = haze(sites().at(site_).hills, 0.3);
+    const QColor snowColour = mix(QColor(240, 244, 250), QColor(40, 48, 66), night);
 
-    // the mountains: a summit in every span, each of its own height and
-    // place, and a valley of its own height between each two
-    const qreal span = 150.0;
-    auto valley = [](qreal k) { return 25.0 + 15.0 * hash01(k + 911.0); };
-    auto summit = [](qreal k) { return 60.0 + 110.0 * hash01(k + 311.0); };
-    auto summitAt = [](qreal k) { return 0.3 + 0.4 * hash01(k + 517.0); };
+    // mountains: a summit in every span, each of its own height and place,
+    // and a valley of its own height between each two
+    auto peaks = [](qreal x, qreal span, qreal low, qreal high, qreal salt)
+    {
+        const qreal k = std::floor(x / span);
+        const qreal f = x / span - k;
+        auto valley = [&](qreal n) { return low + 15.0 * hash01(n + salt + 911.0); };
+        const qreal summit = low + 35.0 + (high - low - 35.0) * hash01(k + salt + 311.0);
+        const qreal top = 0.3 + 0.4 * hash01(k + salt + 517.0);
+        return f < top ? valley(k) + (summit - valley(k)) * f / top
+                       : summit + (valley(k + 1.0) - summit) * (f - top) / (1.0 - top);
+    };
 
     // how high the skyline stands above the base at world position x
     auto skyline = [&](qreal x) -> qreal
     {
-        switch (site_)
+        switch (kind)
         {
-            case Forest:
-                // wooded ridges, the treeline ragged against the sky
-                return 22.0 + 18.0 * std::sin(x * 0.004) + 9.0 * std::sin(x * 0.011 + 1.3)
-                       + 5.0 * std::abs(std::sin(x * 0.12)) + 3.0 * std::abs(std::sin(x * 0.31 + 0.7));
-            case Grassland:
-                return 14.0 + 12.0 * std::sin(x * 0.003) + 6.0 * std::sin(x * 0.008 + 2.0);
-            case Cropland:
+            case Laegeren:
+                // the long wooded ridge of the Laegern, ragged with treetops
+                return 30.0 + 50.0 * std::pow(std::abs(std::sin(x * 0.0011)), 0.7) + 6.0 * std::sin(x * 0.009)
+                       + 4.0 * std::abs(std::sin(x * 0.12)) + 2.5 * std::abs(std::sin(x * 0.31 + 0.7));
+            case Davos:
+                return peaks(x, 150.0, 25.0, 170.0, 0.0) + 3.0 * std::sin(x * 0.09);
+            case AlpWeissenstein:
+                // jagged limestone
+                return peaks(x, 110.0, 40.0, 175.0, 37.0) + 4.0 * std::abs(std::sin(x * 0.17));
+            case Hoenggerberg:
+                // the plateau's gentle wooded hills
+                return 16.0 + 9.0 * std::sin(x * 0.003) + 5.0 * std::sin(x * 0.009 + 1.0)
+                       + 4.0 * std::abs(std::sin(x * 0.12)) + 2.0 * std::abs(std::sin(x * 0.29));
+            case Chamau:
+                return 12.0 + 10.0 * std::sin(x * 0.0035) + 6.0 * std::sin(x * 0.009 + 2.0);
+            case Fruebuel:
+                return 24.0 + 16.0 * std::sin(x * 0.004) + 8.0 * std::sin(x * 0.011 + 0.4);
+            case Oensingen:
+                // the Jura: one long, even chain
+                return 46.0 + 6.0 * std::sin(x * 0.0021) + 3.0 * std::sin(x * 0.011)
+                       + 1.5 * std::abs(std::sin(x * 0.2));
+            case Forel:
                 // hedgerows along a flat horizon
                 return 6.0 + 3.0 * std::sin(x * 0.004) + 5.0 * std::abs(std::sin(x * 0.07));
-            case Tundra:
-                return 18.0 + 15.0 * std::sin(x * 0.0035) + 7.0 * std::sin(x * 0.009 + 0.5);
-            case Mountain:
-            {
-                const qreal k = std::floor(x / span);
-                const qreal f = x / span - k;
-                const qreal top = summitAt(k);
-                const qreal edge = f < top
-                    ? valley(k) + (summit(k) - valley(k)) * f / top
-                    : summit(k) + (valley(k + 1.0) - summit(k)) * (f - top) / (1.0 - top);
-                return edge + 3.0 * std::sin(x * 0.09);
-            }
-            case Desert:
-                // rolling dunes
-                return 10.0 + 14.0 * std::pow(std::abs(std::sin(x * 0.005)), 1.5) + 4.0 * std::sin(x * 0.013);
-            default:
-                // a wetland and a savanna are flat to the horizon
-                return 6.0 + 2.5 * std::sin(x * 0.006);
+            case SiteCount:
+                break;
         }
+        return 0.0;
     };
 
-    QPainterPath horizon;
-    horizon.moveTo(0, PLAY_HEIGHT);
-    for (qreal x = 0; x <= w + 6; x += 6)
-        horizon.lineTo(x, base - skyline(x + shift));
-    horizon.lineTo(w + 6, PLAY_HEIGHT);
-    horizon.closeSubpath();
-    p.fillPath(horizon, colour);
-
-    // snow on the peaks, further down in a snowy week
-    if (site_ == Mountain)
+    auto range = [&](auto height, const QColor& c)
     {
-        const qreal snowline = base - (snowy_ ? 70.0 : 105.0);
+        QPainterPath path;
+        path.moveTo(0, PLAY_HEIGHT);
+        for (qreal x = 0; x <= w + 6; x += 6)
+            path.lineTo(x, base - height(x + shift));
+        path.lineTo(w + 6, PLAY_HEIGHT);
+        path.closeSubpath();
+        p.fillPath(path, c);
+        return path;
+    };
+    auto snowAbove = [&](const QPainterPath& under, qreal line)
+    {
         QPainterPath snow;
         snow.moveTo(0, 0);
         for (qreal x = 0; x <= w + 6; x += 6)
-            snow.lineTo(x, snowline + 6.0 * std::sin((x + shift) * 0.08) + 4.0 * std::sin((x + shift) * 0.21));
+            snow.lineTo(x, line + 6.0 * std::sin((x + shift) * 0.08) + 4.0 * std::sin((x + shift) * 0.21));
         snow.lineTo(w + 6, 0);
         snow.closeSubpath();
-        p.fillPath(snow.intersected(horizon), mix(QColor(240, 244, 250), QColor(40, 48, 66), night));
+        p.fillPath(snow.intersected(under), snowColour);
+    };
+
+    // the Alps on the horizon, beyond the hills of the plateau
+    if (kind == Chamau || kind == Forel)
+    {
+        const QPainterPath alps = range([&](qreal x) { return peaks(x, 120.0, 45.0, 150.0, 71.0); },
+                                        haze(QColor(135, 150, 175), 0.5));
+        snowAbove(alps, base - 105.0);
     }
+    const QPainterPath horizon = range(skyline, colour);
+    // snow on the peaks, further down in a snowy week
+    if (kind == Davos || kind == AlpWeissenstein)
+        snowAbove(horizon, base - (snowy_ ? 70.0 : 105.0));
 
     // now and then something on the horizon, at a place of its own
     auto landmarks = [&](qreal every, qreal salt, qreal share, auto draw)
@@ -6230,33 +6275,134 @@ void FluxRunner::paintFarScenery(QPainter &p, qreal night) const
             draw(x, base - skyline(x + shift) + 2.0, k);
         }
     };
+    const QColor building = colour.darker(115);
     p.setPen(Qt::NoPen);
-    if (site_ == Cropland)
+    p.setBrush(building);
+    switch (kind)
     {
-        // a farmstead: a barn and its silo
-        p.setBrush(colour.darker(115));
-        landmarks(700.0, 41.0, 0.6, [&](qreal x, qreal y, qreal)
-        {
-            p.drawRect(QRectF(x, y - 18, 34, 18));
-            p.drawPolygon(QPolygonF { QPointF(x - 3, y - 18), QPointF(x + 17, y - 30), QPointF(x + 37, y - 18) });
-            p.drawRect(QRectF(x + 40, y - 36, 10, 36));
-            p.drawEllipse(QRectF(x + 40, y - 41, 10, 10));
-        });
+        case Laegeren:
+            // the flux tower, standing out of the trees on the ridge
+            p.setPen(QPen(building, 1.0));
+            landmarks(900.0, 17.0, 0.7, [&](qreal x, qreal y, qreal)
+            {
+                p.drawLine(QPointF(x - 3, y), QPointF(x - 1, y - 40));
+                p.drawLine(QPointF(x + 3, y), QPointF(x + 1, y - 40));
+                for (qreal z = y; z > y - 40; z -= 8)
+                    p.drawLine(QPointF(x - 3, z), QPointF(x + 3, z - 8));
+                p.drawLine(QPointF(x - 5, y - 40), QPointF(x + 5, y - 40));
+            });
+            p.setPen(Qt::NoPen);
+            break;
+        case Chamau:
+        case Oensingen:
+        case Forel:
+            // a farmstead: a barn and its silo
+            landmarks(700.0, 41.0, 0.6, [&](qreal x, qreal y, qreal)
+            {
+                p.drawRect(QRectF(x, y - 18, 34, 18));
+                p.drawPolygon(QPolygonF { QPointF(x - 3, y - 18), QPointF(x + 17, y - 30), QPointF(x + 37, y - 18) });
+                p.drawRect(QRectF(x + 40, y - 36, 10, 36));
+                p.drawEllipse(QRectF(x + 40, y - 41, 10, 10));
+            });
+            break;
+        case Fruebuel:
+            // farms under wide, low roofs
+            landmarks(640.0, 43.0, 0.6, [&](qreal x, qreal y, qreal)
+            {
+                p.drawRect(QRectF(x, y - 14, 40, 14));
+                p.drawPolygon(QPolygonF { QPointF(x - 7, y - 13), QPointF(x + 20, y - 27), QPointF(x + 47, y - 13) });
+            });
+            break;
+        case AlpWeissenstein:
+            // a herder's hut
+            landmarks(800.0, 47.0, 0.5, [&](qreal x, qreal y, qreal)
+            {
+                p.drawRect(QRectF(x, y - 9, 16, 9));
+                p.drawPolygon(QPolygonF { QPointF(x - 3, y - 8), QPointF(x + 8, y - 16), QPointF(x + 19, y - 8) });
+            });
+            break;
+        case Davos:
+        case Hoenggerberg:
+        case SiteCount:
+            break;
     }
-    else if (site_ == Savanna || site_ == Desert)
+
+    // the ETH main building, once in a level, on a hill of its own
+    if (ethX_ >= 0.0 && !subCanopy_)
     {
-        // flat-topped mesas, and in a desert the narrow buttes they wear down to
-        p.setBrush(mix(colour, QColor(165, 95, 65), 0.25 * (1.0 - night)).darker(108));
-        landmarks(site_ == Desert ? 650.0 : 900.0, 73.0, 0.5, [&](qreal x, qreal y, qreal k)
+        const qreal x = ethX_ - shift;
+        if (x > -260.0 && x < w + 80.0)
+            paintEthBuilding(p, x, base - skyline(ethX_ + 75.0) + 2.0, colour, night);
+    }
+
+    // Laegeren above a sea of fog, on autumn and winter mornings
+    const qreal hour = hourAt(cameraX_ + w / 2.0);
+    if (kind == Laegeren && !subCanopy_ && (seasonIndex_ == Autumn || seasonIndex_ == Winter)
+        && hour > 5.0 && hour < 11.0)
+    {
+        QPainterPath fog;
+        fog.moveTo(0, PLAY_HEIGHT);
+        for (qreal x = 0; x <= w + 6; x += 6)
+            fog.lineTo(x, base - 24.0 + 3.0 * std::sin((x + shift) * 0.02) + 2.0 * std::sin((x + shift) * 0.05 + 1.0));
+        fog.lineTo(w + 6, PLAY_HEIGHT);
+        fog.closeSubpath();
+        p.fillPath(fog, mix(QColor(236, 239, 243, 235), QColor(60, 66, 84, 235), night));
+    }
+}
+
+// The ETH main building, far off: a long front with a wing at each end, the
+// middle stepped forward under its columns, and the dome. It stands on a hill
+// of its own, high enough that the trace never hides it.
+void FluxRunner::paintEthBuilding(QPainter &p, qreal x, qreal ground, const QColor &hills, qreal night) const
+{
+    const qreal y = std::min(ground, groundLine_ - 34.0);
+    p.setPen(Qt::NoPen);
+    p.setBrush(hills);
+    QPainterPath hill;
+    hill.moveTo(x - 70.0, PLAY_HEIGHT);
+    hill.quadTo(x - 30.0, y, x - 6.0, y);
+    hill.lineTo(x + 156.0, y);
+    hill.quadTo(x + 180.0, y, x + 220.0, PLAY_HEIGHT);
+    hill.closeSubpath();
+    p.drawPath(hill);
+
+    auto far = [&](const QColor& c) { return mix(mix(c, sky_, 0.35), QColor(20, 28, 45), night); };
+    const QColor stone = far(QColor(222, 214, 196));
+    const QColor roof = far(QColor(96, 104, 112));
+    const QColor dome = far(QColor(112, 140, 132));
+
+    // the roofs, then the walls in front of them
+    p.setBrush(roof);
+    p.drawRect(QRectF(x, y - 27.0, 150.0, 3.0));
+    p.drawRect(QRectF(x - 2.0, y - 32.0, 24.0, 3.0));
+    p.drawRect(QRectF(x + 128.0, y - 32.0, 24.0, 3.0));
+    p.setBrush(stone);
+    p.drawRect(QRectF(x, y - 24.0, 150.0, 24.0));
+    p.drawRect(QRectF(x - 2.0, y - 29.0, 24.0, 29.0));
+    p.drawRect(QRectF(x + 128.0, y - 29.0, 24.0, 29.0));
+    p.drawRect(QRectF(x + 52.0, y - 33.0, 46.0, 33.0));
+    // the drum, the dome and its lantern
+    p.setBrush(stone.darker(106));
+    p.drawRect(QRectF(x + 61.0, y - 45.0, 28.0, 12.0));
+    p.setBrush(dome);
+    p.drawChord(QRectF(x + 59.0, y - 63.0, 32.0, 36.0), 0, 180 * 16);
+    p.drawRect(QRectF(x + 73.0, y - 70.0, 4.0, 7.0));
+    p.drawEllipse(QPointF(x + 75.0, y - 71.0), 2.5, 2.0);
+    // the columns of the middle
+    p.setBrush(stone.lighter(112));
+    for (int i = 0; i < 6; ++i)
+        p.drawRect(QRectF(x + 56.0 + 7.5 * i, y - 29.0, 2.5, 27.0));
+    // two rows of windows, a few of them lit at night
+    for (const qreal row : { y - 19.0, y - 10.0 })
+    {
+        for (qreal wx = x + 4.0; wx < x + 146.0; wx += 7.0)
         {
-            const bool butte = site_ == Desert && hash01(k + 74.0) < 0.4;
-            const qreal across = butte ? 26.0 + 16.0 * hash01(k + 75.0) : 90.0 + 70.0 * hash01(k + 75.0);
-            const qreal high = 30.0 + 25.0 * hash01(k + 76.0) + (butte ? 12.0 : 0.0);
-            const qreal slope = std::min(14.0, 0.2 * across);
-            p.drawPolygon(QPolygonF { QPointF(x, y), QPointF(x + slope, y - high + 3),
-                                      QPointF(x + slope + 4, y - high), QPointF(x + across - slope - 4, y - high),
-                                      QPointF(x + across - slope, y - high + 3), QPointF(x + across, y) });
-        });
+            if (wx > x + 49.0 && wx < x + 99.0)
+                continue;
+            const bool lit = night > 0.4 && hash01(wx * 0.37 + row) < 0.3;
+            p.setBrush(lit ? QColor(255, 210, 120) : stone.darker(135));
+            p.drawRect(QRectF(wx, row, 3.0, 5.0));
+        }
     }
 }
 
@@ -6266,11 +6412,12 @@ void FluxRunner::paintNearScenery(QPainter &p, qreal night) const
     // horizon and the trace
     const qreal w = viewWidth();
     const qreal shift = cameraX_ * 0.35;
-    const qreal base = PLAY_HEIGHT - 135.0;
+    const qreal base = std::min(PLAY_HEIGHT - 135.0, groundLine_ - 10.0);
     const Site& site = sites().at(site_);
+    const SiteKind kind = static_cast<SiteKind>(site_);
     auto shade = [night](const QColor& c) { return mix(c, QColor(12, 16, 28), 0.85 * night); };
-    // a cropland out of season is bare soil, as on the ground itself
-    const bool bare = site_ == Cropland && seasonFactor_ < 0.3;
+    // a field out of season is bare soil, as on the ground itself
+    const bool bare = (kind == Oensingen || kind == Forel) && seasonFactor_ < 0.3;
     QColor ground = bare ? QColor(110, 85, 55) : site.scenery;
     if (snowy_)
         ground = mix(ground, QColor(225, 230, 238), 0.5);
@@ -6279,18 +6426,12 @@ void FluxRunner::paintNearScenery(QPainter &p, qreal night) const
     const QColor leaf = shade(site.scenery.lighter(115));
     const QColor snow = shade(QColor(240, 244, 250));
 
-    // the ground they stand on; in the mountains a ridge of rock
+    // the ground they stand on: rolling on the pastures, gentle elsewhere
     auto groundAt = [&](qreal x) -> qreal
     {
         const qreal wx = x + shift;
-        if (site_ == Mountain)
-        {
-            const qreal k = std::floor(wx / 70.0);
-            const qreal f = wx / 70.0 - k;
-            const qreal a = 12.0 + 40.0 * hash01(k + 1201.0);
-            const qreal b = 12.0 + 40.0 * hash01(k + 1202.0);
-            return base - (a + (b - a) * f) - 6.0 * std::abs(std::sin(wx * 0.11));
-        }
+        if (kind == AlpWeissenstein || kind == Fruebuel)
+            return base - 10.0 - 10.0 * std::sin(wx * 0.006) - 4.0 * std::sin(wx * 0.017 + 1.0);
         return base - 4.0 * std::sin(wx * 0.01) - 2.0 * std::sin(wx * 0.027 + 1.0);
     };
 
@@ -6300,26 +6441,7 @@ void FluxRunner::paintNearScenery(QPainter &p, qreal night) const
         band.lineTo(x, groundAt(x));
     band.lineTo(w + 6, PLAY_HEIGHT);
     band.closeSubpath();
-    if (site_ == Wetland)
-    {
-        // open water between the reeds, with the sky in it
-        p.fillPath(band, shade(mix(sky_, QColor(50, 80, 80), 0.45)));
-        p.setPen(QPen(shade(mix(sky_, QColor(255, 255, 255), 0.4)), 1.0));
-        const qreal across = w + 80.0;
-        for (int i = 0; i < 14; ++i)
-        {
-            qreal x = std::fmod(i * 97.0 - shift, across);
-            if (x < 0)
-                x += across;
-            x -= 40.0;
-            const qreal y = base + 6.0 + (i * 23) % 40;
-            p.drawLine(QPointF(x, y), QPointF(x + 14.0 + (i % 3) * 6.0, y));
-        }
-    }
-    else
-    {
-        p.fillPath(band, body);
-    }
+    p.fillPath(band, body);
 
     // one thing or none per tile: its kind, place and size from the tile's number
     auto tiles = [&](qreal tile, qreal salt, auto draw)
@@ -6331,6 +6453,7 @@ void FluxRunner::paintNearScenery(QPainter &p, qreal night) const
         }
     };
 
+    // a fir: three broad tiers
     auto conifer = [&](qreal x, qreal y, qreal h, const QColor& c)
     {
         p.setPen(Qt::NoPen);
@@ -6353,6 +6476,28 @@ void FluxRunner::paintNearScenery(QPainter &p, qreal night) const
             }
         }
     };
+    // a spruce: tall, narrow, many tiers
+    auto spruce = [&](qreal x, qreal y, qreal h, const QColor& c)
+    {
+        p.setPen(Qt::NoPen);
+        p.setBrush(trunk);
+        p.drawRect(QRectF(x - 1.2, y - 0.12 * h, 2.4, 0.12 * h));
+        for (int i = 0; i < 5; ++i)
+        {
+            const qreal bottom = y - (0.08 + 0.17 * i) * h;
+            const qreal half = (0.17 - 0.028 * i) * h;
+            p.setBrush(c);
+            p.drawPolygon(QPolygonF { QPointF(x - half, bottom), QPointF(x, bottom - 0.3 * h),
+                                      QPointF(x + half, bottom) });
+            if (snowy_)
+            {
+                p.setBrush(snow);
+                p.drawPolygon(QPolygonF { QPointF(x - 0.6 * half, bottom - 0.08 * h),
+                                          QPointF(x, bottom - 0.13 * h),
+                                          QPointF(x + 0.6 * half, bottom - 0.08 * h) });
+            }
+        }
+    };
     auto broadleaf = [&](qreal x, qreal y, qreal h, const QColor& c)
     {
         p.setPen(Qt::NoPen);
@@ -6369,59 +6514,18 @@ void FluxRunner::paintNearScenery(QPainter &p, qreal night) const
             p.drawEllipse(QPointF(x, y - 0.72 * h - 0.6 * r), 0.6 * r, 0.3 * r);
         }
     };
-    auto acacia = [&](qreal x, qreal y, qreal h, const QColor& c)
-    {
-        p.setPen(QPen(trunk, 2.2, Qt::SolidLine, Qt::RoundCap));
-        p.drawLine(QPointF(x, y), QPointF(x, y - 0.55 * h));
-        p.drawLine(QPointF(x, y - 0.55 * h), QPointF(x - 0.22 * h, y - 0.85 * h));
-        p.drawLine(QPointF(x, y - 0.55 * h), QPointF(x + 0.2 * h, y - 0.88 * h));
-        p.setPen(Qt::NoPen);
-        p.setBrush(c);
-        p.drawEllipse(QPointF(x, y - 0.92 * h), 0.55 * h, 0.12 * h);
-        p.drawEllipse(QPointF(x - 0.2 * h, y - 0.98 * h), 0.3 * h, 0.08 * h);
-    };
-    auto cactus = [&](qreal x, qreal y, qreal h, const QColor& c)
-    {
-        p.setPen(QPen(c, 6.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        p.setBrush(Qt::NoBrush);
-        p.drawLine(QPointF(x, y), QPointF(x, y - h));
-        p.drawPolyline(QPolygonF { QPointF(x, y - 0.45 * h), QPointF(x - 9, y - 0.45 * h),
-                                   QPointF(x - 9, y - 0.72 * h) });
-        p.drawPolyline(QPolygonF { QPointF(x, y - 0.58 * h), QPointF(x + 8, y - 0.58 * h),
-                                   QPointF(x + 8, y - 0.8 * h) });
-    };
-    auto reeds = [&](qreal x, qreal y, qreal h, qreal seed)
-    {
-        const QColor head = shade(QColor(110, 70, 40));
-        for (int i = 0; i < 5; ++i)
-        {
-            const qreal foot = x + 2.0 * i - 4.0;
-            const qreal lean = 2.5 * (i - 2) + 4.0 * (hash01(seed + i) - 0.5);
-            const qreal top = h * (0.65 + 0.35 * hash01(seed + i + 9.0));
-            QPainterPath stem;
-            stem.moveTo(foot, y);
-            stem.quadTo(foot, y - 0.6 * top, foot + lean, y - top);
-            p.setBrush(Qt::NoBrush);
-            p.setPen(QPen(leaf, 1.3));
-            p.drawPath(stem);
-            if (i == 1 || i == 3)
-            {
-                // a cattail
-                p.setPen(Qt::NoPen);
-                p.setBrush(head);
-                p.drawRoundedRect(QRectF(foot + 0.85 * lean - 1.8, y - 0.92 * top, 3.6, 9.0), 1.5, 1.5);
-            }
-        }
-    };
-    auto snag = [&](qreal x, qreal y, qreal h)
+    // a broadleaf in winter: the trunk and its bare limbs
+    auto bareTree = [&](qreal x, qreal y, qreal h)
     {
         p.setPen(QPen(trunk, 3.0, Qt::SolidLine, Qt::RoundCap));
-        p.drawLine(QPointF(x, y), QPointF(x + 2, y - h));
-        p.setPen(QPen(trunk, 1.8, Qt::SolidLine, Qt::RoundCap));
-        p.drawLine(QPointF(x + 1, y - 0.6 * h), QPointF(x - 0.25 * h, y - 0.8 * h));
-        p.drawLine(QPointF(x + 1.5, y - 0.75 * h), QPointF(x + 0.22 * h, y - 0.9 * h));
+        p.drawLine(QPointF(x, y), QPointF(x, y - 0.75 * h));
+        p.setPen(QPen(trunk, 1.4, Qt::SolidLine, Qt::RoundCap));
+        p.drawLine(QPointF(x, y - 0.45 * h), QPointF(x - 0.25 * h, y - 0.85 * h));
+        p.drawLine(QPointF(x, y - 0.55 * h), QPointF(x + 0.24 * h, y - 0.9 * h));
+        p.drawLine(QPointF(x, y - 0.7 * h), QPointF(x - 0.1 * h, y - h));
+        p.drawLine(QPointF(x, y - 0.7 * h), QPointF(x + 0.12 * h, y - 0.98 * h));
     };
-    // a shrub, a boulder or a mound: the top half of an ellipse
+    // a shrub, a hedge or a boulder: the top half of an ellipse
     auto lump = [&](qreal x, qreal y, qreal across, qreal high, const QColor& c)
     {
         p.setPen(Qt::NoPen);
@@ -6433,39 +6537,83 @@ void FluxRunner::paintNearScenery(QPainter &p, qreal night) const
             p.drawChord(QRectF(x - 0.35 * across, y - high, 0.7 * across, 0.8 * high), 0, 180 * 16);
         }
     };
-    auto termites = [&](qreal x, qreal y, qreal h)
+    // a young tree in its guard, a pale tube with the leaves on top
+    auto sapling = [&](qreal x, qreal y, qreal h, const QColor& c)
     {
-        QPainterPath mound;
-        mound.moveTo(x - 0.32 * h, y);
-        mound.quadTo(x - 0.12 * h, y - 0.7 * h, x - 0.04 * h, y - h);
-        mound.quadTo(x + 0.02 * h, y - 1.06 * h, x + 0.06 * h, y - 0.96 * h);
-        mound.quadTo(x + 0.14 * h, y - 0.6 * h, x + 0.3 * h, y);
-        mound.closeSubpath();
-        p.fillPath(mound, shade(QColor(150, 85, 55)));
-    };
-    auto bale = [&](qreal x, qreal y)
-    {
-        p.setPen(QPen(shade(QColor(150, 125, 60)), 1.0));
-        p.setBrush(shade(QColor(200, 175, 95)));
-        p.drawEllipse(QRectF(x - 9, y - 13, 18, 13));
-        p.drawEllipse(QRectF(x - 4, y - 9, 6, 5));
-    };
-    auto turbine = [&](qreal x, qreal y, qreal k)
-    {
-        const QColor white = shade(QColor(225, 228, 232));
-        const QPointF hub(x, y - 105.0);
-        p.setPen(QPen(white, 3.0, Qt::SolidLine, Qt::FlatCap));
-        p.drawLine(QPointF(x, y), hub);
-        p.setPen(QPen(white, 2.4, Qt::SolidLine, Qt::RoundCap));
-        const qreal turn = 1.4 * clockTime_ + 2.0 * PI * hash01(k + 5.0);
-        for (int blade = 0; blade < 3; ++blade)
-        {
-            const qreal a = turn + blade * 2.0 * PI / 3.0;
-            p.drawLine(hub, hub + QPointF(38.0 * std::cos(a), 38.0 * std::sin(a)));
-        }
         p.setPen(Qt::NoPen);
-        p.setBrush(white);
-        p.drawEllipse(hub, 3.0, 3.0);
+        p.setBrush(c);
+        p.drawEllipse(QPointF(x, y - h), 0.32 * h, 0.4 * h);
+        p.setBrush(shade(QColor(205, 208, 195)));
+        p.drawRect(QRectF(x - 1.8, y - 0.62 * h, 3.6, 0.62 * h));
+    };
+    // a farm's barn, and beside it a silo or not
+    auto barn = [&](qreal x, qreal y, bool silo)
+    {
+        p.setPen(Qt::NoPen);
+        p.setBrush(shade(QColor(132, 88, 56)));
+        p.drawRect(QRectF(x - 18, y - 16, 36, 16));
+        p.setBrush(shade(QColor(92, 64, 50)));
+        p.drawPolygon(QPolygonF { QPointF(x - 22, y - 15), QPointF(x, y - 28), QPointF(x + 22, y - 15) });
+        p.setBrush(shade(QColor(70, 48, 36)));
+        p.drawRect(QRectF(x - 5, y - 11, 10, 11));
+        if (!silo)
+            return;
+        p.setBrush(shade(QColor(196, 196, 190)));
+        p.drawRect(QRectF(x + 22, y - 32, 9, 32));
+        p.drawEllipse(QRectF(x + 22, y - 36, 9, 8));
+    };
+    // a farmhouse under a wide, low roof, with its windows
+    auto chalet = [&](qreal x, qreal y)
+    {
+        p.setPen(Qt::NoPen);
+        p.setBrush(shade(QColor(176, 128, 78)));
+        p.drawRect(QRectF(x - 20, y - 15, 40, 15));
+        p.setBrush(shade(QColor(98, 70, 56)));
+        p.drawPolygon(QPolygonF { QPointF(x - 27, y - 14), QPointF(x, y - 29), QPointF(x + 27, y - 14) });
+        p.setBrush(shade(QColor(235, 230, 215)));
+        for (const qreal wx : { -13.0, -4.0, 5.0 })
+            p.drawRect(QRectF(x + wx, y - 11, 5, 5));
+    };
+    // the research station's hut
+    auto hut = [&](qreal x, qreal y)
+    {
+        p.setPen(Qt::NoPen);
+        p.setBrush(shade(QColor(150, 145, 136)));
+        p.drawRect(QRectF(x - 9, y - 10, 18, 10));
+        p.setBrush(shade(QColor(80, 72, 66)));
+        p.drawPolygon(QPolygonF { QPointF(x - 12, y - 9), QPointF(x, y - 18), QPointF(x + 12, y - 9) });
+    };
+    // fences along some stretches, eight posts at a time
+    auto fences = [&](qreal share)
+    {
+        const qreal post = 30.0;
+        p.setPen(QPen(trunk, 1.6));
+        for (qreal k = std::floor((shift - 60.0) / post); k * post - shift < w + 60.0; k += 1.0)
+        {
+            if (hash01(std::floor(k / 8.0) + 77.0) > share)
+                continue;
+            const qreal x = k * post - shift;
+            const qreal y = groundAt(x) + 2.0;
+            p.drawLine(QPointF(x, y), QPointF(x, y - 14.0));
+            if (std::floor((k + 1.0) / 8.0) != std::floor(k / 8.0))
+                continue;
+            const qreal next = groundAt(x + post) + 2.0;
+            p.drawLine(QPointF(x, y - 11.0), QPointF(x + post, next - 11.0));
+            p.drawLine(QPointF(x, y - 6.0), QPointF(x + post, next - 6.0));
+        }
+    };
+    // tufts of grass all along
+    auto grass = [&](const QColor& c, qreal tuft)
+    {
+        p.setPen(QPen(c, 1.2));
+        for (qreal x = -std::fmod(shift, tuft); x < w + tuft; x += tuft)
+        {
+            const qreal y = groundAt(x) + 1.0;
+            const qreal h = 4.0 + 5.0 * hash01(std::floor((x + shift) / tuft) + 51.0);
+            p.drawLine(QPointF(x, y), QPointF(x - 3, y - h));
+            p.drawLine(QPointF(x, y), QPointF(x, y - 1.1 * h));
+            p.drawLine(QPointF(x, y), QPointF(x + 3, y - h));
+        }
     };
     // a varied green, so that trees standing together stay apart
     auto tree = [&](qreal k, const QColor& c)
@@ -6474,147 +6622,367 @@ void FluxRunner::paintNearScenery(QPainter &p, qreal night) const
                          0.6 * hash01(k + 14.0)));
     };
 
-    switch (site_)
+    switch (kind)
     {
-        case Forest:
-            tiles(24.0, 11.0, [&](qreal k, qreal x, qreal y, qreal r)
+        case Laegeren:
+            // beech with fir between, the beeches turning in autumn and bare in winter
+            tiles(22.0, 11.0, [&](qreal k, qreal x, qreal y, qreal r)
             {
-                const qreal h = 48.0 + 34.0 * hash01(k + 12.0);
-                if (r < 0.6)
-                {
-                    conifer(x, y, h, tree(k, site.scenery));
-                }
+                const qreal h = 50.0 + 34.0 * hash01(k + 12.0);
+                if (r < 0.4)
+                    conifer(x, y, h, tree(k, QColor(30, 66, 40)));
+                else if (seasonIndex_ == Winter)
+                    bareTree(x, y, 0.9 * h);
+                else if (seasonIndex_ == Autumn && hash01(k + 13.0) > 0.25)
+                    broadleaf(x, y, 0.9 * h, shade(mix(QColor(190, 110, 40), QColor(205, 160, 55), hash01(k + 15.0))));
                 else
-                {
-                    // in autumn some of the broadleaves turn
-                    const bool turned = seasonIndex_ == Autumn && hash01(k + 13.0) > 0.4;
-                    broadleaf(x, y, 0.9 * h, turned ? shade(QColor(190, 110, 40)) : leaf);
-                }
+                    broadleaf(x, y, 0.9 * h, tree(k, site.scenery.lighter(140)));
             });
             break;
 
-        case Grassland:
-        {
-            tiles(64.0, 21.0, [&](qreal k, qreal x, qreal y, qreal r)
+        case Davos:
+            // a dense stand of spruce
+            tiles(16.0, 61.0, [&](qreal k, qreal x, qreal y, qreal r)
             {
-                if (r < 0.12)
-                    broadleaf(x, y, 70.0 + 20.0 * hash01(k + 22.0), leaf);
-                else if (r < 0.3)
-                    bale(x, y);
+                if (r < 0.85)
+                    spruce(x, y, 56.0 + 36.0 * hash01(k + 62.0), tree(k, QColor(28, 56, 40)));
             });
-            // fences along some stretches, eight posts at a time
-            const qreal post = 30.0;
-            p.setPen(QPen(trunk, 1.6));
-            for (qreal k = std::floor((shift - 60.0) / post); k * post - shift < w + 60.0; k += 1.0)
+            break;
+
+        case Hoenggerberg:
+        {
+            // the old forest's edge behind, and in front the plantation's
+            // rows of saplings in their guards
+            tiles(30.0, 81.0, [&](qreal k, qreal x, qreal y, qreal r)
             {
-                if (hash01(std::floor(k / 8.0) + 77.0) > 0.45)
-                    continue;
-                const qreal x = k * post - shift;
-                const qreal y = groundAt(x) + 2.0;
-                p.drawLine(QPointF(x, y), QPointF(x, y - 14.0));
-                if (std::floor((k + 1.0) / 8.0) != std::floor(k / 8.0))
-                    continue;
-                const qreal next = groundAt(x + post) + 2.0;
-                p.drawLine(QPointF(x, y - 11.0), QPointF(x + post, next - 11.0));
-                p.drawLine(QPointF(x, y - 6.0), QPointF(x + post, next - 6.0));
+                const qreal h = 60.0 + 22.0 * hash01(k + 82.0);
+                if (r < 0.35)
+                    conifer(x, y - 8.0, h, tree(k, QColor(32, 70, 42)));
+                else if (r < 0.75)
+                    broadleaf(x, y - 8.0, h, tree(k, site.scenery.lighter(125)));
+            });
+            const qreal row = 14.0;
+            for (qreal x = -std::fmod(shift, row); x < w + row; x += row)
+            {
+                const qreal k = std::floor((x + shift) / row);
+                sapling(x, groundAt(x) + 6.0, 10.0 + 6.0 * hash01(k + 83.0),
+                        seasonIndex_ == Winter ? trunk : tree(k, leaf));
             }
             break;
         }
 
-        case Wetland:
-            tiles(20.0, 31.0, [&](qreal k, qreal x, qreal y, qreal r)
+        case AlpWeissenstein:
+            // the pasture: larches and stone pines here and there, boulders,
+            // fences, the station's hut
+            grass(shade(site.scenery.lighter(120)), 18.0);
+            tiles(46.0, 91.0, [&](qreal k, qreal x, qreal y, qreal r)
             {
-                if (r < 0.07)
-                    snag(x, y, 60.0 + 20.0 * hash01(k + 32.0));
-                else if (r < 0.75)
-                    reeds(x, y, 22.0 + 20.0 * hash01(k + 33.0), 7.0 * k);
+                if (r < 0.1)
+                    conifer(x, y, 34.0 + 20.0 * hash01(k + 92.0),
+                            seasonIndex_ == Autumn ? shade(QColor(200, 160, 60)) : tree(k, QColor(80, 120, 58)));
+                else if (r < 0.18)
+                    conifer(x, y, 26.0 + 12.0 * hash01(k + 92.0), tree(k, QColor(34, 62, 42)));
+                else if (r < 0.32)
+                    lump(x, y, 10.0 + 8.0 * hash01(k + 93.0), 6.0 + 5.0 * hash01(k + 94.0),
+                         shade(QColor(150, 148, 140)));
+            });
+            tiles(700.0, 95.0, [&](qreal, qreal x, qreal y, qreal r)
+            {
+                if (r < 0.5)
+                    hut(x, y);
+            });
+            fences(0.35);
+            break;
+
+        case Chamau:
+            // the lush meadow of the valley floor, its fences, a tree or two
+            // and the farm
+            grass(shade(site.scenery.lighter(135)), 12.0);
+            fences(0.6);
+            tiles(90.0, 101.0, [&](qreal k, qreal x, qreal y, qreal r)
+            {
+                if (r < 0.14)
+                    broadleaf(x, y, 66.0 + 20.0 * hash01(k + 102.0), tree(k, site.scenery.lighter(120)));
+            });
+            tiles(520.0, 103.0, [&](qreal, qreal x, qreal y, qreal r)
+            {
+                if (r < 0.6)
+                    barn(x, y, true);
             });
             break;
 
-        case Cropland:
+        case Fruebuel:
+            // rolling pasture, hedges and trees, and farms under wide roofs
+            grass(shade(site.scenery.lighter(125)), 16.0);
+            fences(0.5);
+            tiles(64.0, 111.0, [&](qreal k, qreal x, qreal y, qreal r)
+            {
+                if (r < 0.12)
+                    broadleaf(x, y, 66.0 + 20.0 * hash01(k + 112.0), tree(k, site.scenery.lighter(120)));
+                else if (r < 0.26)
+                    lump(x, y, 26.0 + 14.0 * hash01(k + 113.0), 8.0 + 4.0 * hash01(k + 114.0),
+                         tree(k, site.scenery.darker(115)));
+            });
+            tiles(560.0, 115.0, [&](qreal, qreal x, qreal y, qreal r)
+            {
+                if (r < 0.6)
+                    chalet(x, y);
+            });
+            break;
+
+        case Oensingen:
+        case Forel:
         {
-            // the field: rows of the crop, or stubble, and its furrows
+            // the field: rows of the crop, or stubble, and its furrows; maize
+            // in Forel stands tall from summer on
             p.setPen(QPen(shade(site.scenery.darker(120)), 1.0));
             for (qreal y = base + 10.0; y < PLAY_HEIGHT; y += 9.0)
                 p.drawLine(QPointF(0, y), QPointF(w, y));
-            p.setPen(QPen(shade(bare ? QColor(140, 110, 70) : site.scenery.lighter(125)), 1.2));
+            const bool maize = kind == Forel && (seasonIndex_ == Summer || seasonIndex_ == Autumn);
+            p.setPen(QPen(shade(bare ? QColor(140, 110, 70) : site.scenery.lighter(125)), maize ? 1.8 : 1.2));
             const qreal row = 7.0;
             for (qreal x = -std::fmod(shift, row); x < w + row; x += row)
             {
                 const qreal y = groundAt(x) + 1.0;
-                const qreal h = bare ? 3.0 : 6.0 + 3.0 * hash01(std::floor((x + shift) / row));
+                const qreal h = (bare ? 3.0 : (maize ? 13.0 : 6.0)) + 3.0 * hash01(std::floor((x + shift) / row));
                 p.drawLine(QPointF(x, y), QPointF(x - 1.5, y - h));
                 p.drawLine(QPointF(x + 2.5, y), QPointF(x + 3.5, y - 0.8 * h));
             }
-            tiles(420.0, 23.0, [&](qreal k, qreal x, qreal y, qreal r)
+            // hedgerows and field trees
+            tiles(140.0, 121.0, [&](qreal k, qreal x, qreal y, qreal r)
             {
-                if (r < 0.45)
-                    turbine(x, y, k);
+                if (r < 0.3)
+                    lump(x, y, 30.0 + 16.0 * hash01(k + 122.0), 9.0 + 4.0 * hash01(k + 123.0),
+                         tree(k, site.scenery.darker(130)));
+                else if (r < 0.42)
+                    broadleaf(x, y, 60.0 + 20.0 * hash01(k + 124.0), tree(k, QColor(60, 100, 50)));
+            });
+            tiles(kind == Forel ? 460.0 : 640.0, 125.0, [&](qreal, qreal x, qreal y, qreal r)
+            {
+                if (r < 0.6)
+                    barn(x, y, true);
             });
             break;
         }
 
-        case Tundra:
-            tiles(30.0, 41.0, [&](qreal k, qreal x, qreal y, qreal r)
-            {
-                if (r < 0.5)
-                    lump(x, y, 12.0 + 10.0 * hash01(k + 42.0), 5.0 + 5.0 * hash01(k + 43.0), leaf);
-                else if (r < 0.68)
-                    lump(x, y, 10.0 + 8.0 * hash01(k + 44.0), 6.0 + 5.0 * hash01(k + 45.0),
-                         shade(QColor(120, 120, 115)));
-                else if (r > 0.95)
-                    lump(x, y, 60.0, 14.0, body.darker(110));   // a palsa
-            });
+        case SiteCount:
             break;
+    }
+}
 
-        case Savanna:
+// Globi's picture, from assets/globi.png beside the exe if it is there,
+// trimmed to the figure
+const QImage& globiArt()
+{
+    static const QImage art = []()
+    {
+        QImage image(QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("assets/globi.png")));
+        if (image.isNull())
+            return QImage();
+        image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        int left = image.width();
+        int right = -1;
+        int top = image.height();
+        int bottom = -1;
+        for (int y = 0; y < image.height(); ++y)
         {
-            // the grass, green in the wet season and straw in the dry
-            const bool dry = seasonIndex_ == DrySeason;
-            p.setPen(QPen(shade(dry ? QColor(190, 165, 95) : QColor(110, 140, 60)), 1.2));
-            const qreal tuft = 14.0;
-            for (qreal x = -std::fmod(shift, tuft); x < w + tuft; x += tuft)
+            const QRgb* line = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+            for (int x = 0; x < image.width(); ++x)
             {
-                const qreal y = groundAt(x) + 1.0;
-                const qreal h = 5.0 + 6.0 * hash01(std::floor((x + shift) / tuft) + 51.0);
-                p.drawLine(QPointF(x, y), QPointF(x - 3, y - h));
-                p.drawLine(QPointF(x, y), QPointF(x, y - 1.1 * h));
-                p.drawLine(QPointF(x, y), QPointF(x + 3, y - h));
+                if (qAlpha(line[x]) <= 40)
+                    continue;
+                left = std::min(left, x);
+                right = std::max(right, x);
+                top = std::min(top, y);
+                bottom = std::max(bottom, y);
             }
-            const QColor crown = shade(dry ? QColor(130, 120, 60) : site.scenery.darker(110));
-            tiles(76.0, 51.0, [&](qreal k, qreal x, qreal y, qreal r)
-            {
-                if (r < 0.38)
-                    acacia(x, y, 46.0 + 24.0 * hash01(k + 52.0), crown);
-                else if (r < 0.58)
-                    termites(x, y, 22.0 + 16.0 * hash01(k + 53.0));
-            });
-            break;
         }
+        if (right < left)
+            return QImage();
+        return image.copy(QRect(QPoint(left, top), QPoint(right, bottom)));
+    }();
+    return art;
+}
 
-        case Mountain:
-            tiles(28.0, 61.0, [&](qreal k, qreal x, qreal y, qreal r)
+// The forest the run goes through at Laegeren and Davos: trunks right behind
+// the trace, on a floor of their own, and the canopy above. Deeper in, at a
+// sub-canopy station, the canopy hides most of the sky, and by day the sun
+// comes through in shafts.
+void FluxRunner::paintForest(QPainter &p, qreal night) const
+{
+    const qreal w = viewWidth();
+    const qreal shift = cameraX_ * FOREST_PARALLAX;
+    const bool beech = site_ == Laegeren;
+    auto shade = [night](const QColor& c) { return mix(c, QColor(12, 16, 28), 0.85 * night); };
+    const QColor bark = shade(beech ? QColor(126, 124, 116) : QColor(96, 66, 48));
+    const qreal floor = groundLine_ - 6.0;
+
+    if (subCanopy_)
+    {
+        p.fillRect(QRectF(0, 0, w, PLAY_HEIGHT), shade(QColor(16, 34, 22, 150)));
+        if (night < 0.5)
+        {
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(255, 245, 200, static_cast<int>(34 * (1.0 - 2.0 * night))));
+            for (qreal k = std::floor((shift - 200.0) / 260.0); k * 260.0 - shift < w + 200.0; k += 1.0)
             {
-                if (r < 0.55)
-                    conifer(x, y, 30.0 + 18.0 * hash01(k + 62.0), tree(k, QColor(35, 60, 42)));
-            });
-            break;
+                if (hash01(k + 701.0) > 0.6)
+                    continue;
+                const qreal x = k * 260.0 + 120.0 * hash01(k + 702.0) - shift;
+                const qreal wide = 18.0 + 26.0 * hash01(k + 703.0);
+                p.drawPolygon(QPolygonF { QPointF(x, 0), QPointF(x + wide, 0),
+                                          QPointF(x + wide - 70.0, floor), QPointF(x - 70.0 - 0.6 * wide, floor) });
+            }
+        }
+    }
 
-        case Desert:
-            tiles(84.0, 71.0, [&](qreal k, qreal x, qreal y, qreal r)
+    // the forest floor
+    QColor litter = beech ? QColor(86, 64, 40) : QColor(52, 60, 36);
+    if (snowy_)
+        litter = mix(litter, QColor(225, 230, 238), 0.7);
+    p.fillRect(QRectF(0, floor, w, PLAY_HEIGHT - floor), shade(litter));
+
+    // a row of trunks further in, thinner and paler
+    const qreal behind = cameraX_ * 0.45;
+    const QColor hazy = mix(bark, mix(sky_, QColor(20, 28, 45), night), subCanopy_ ? 0.25 : 0.45);
+    p.setPen(Qt::NoPen);
+    p.setBrush(hazy);
+    for (qreal k = std::floor((behind - 60.0) / 38.0); k * 38.0 - behind < w + 60.0; k += 1.0)
+    {
+        if (hash01(k + 811.0) > 0.7)
+            continue;
+        const qreal x = (k + 0.2 + 0.6 * hash01(k + 812.0)) * 38.0 - behind;
+        const qreal wide = 3.0 + 4.0 * hash01(k + 813.0);
+        p.drawRect(QRectF(x - wide / 2.0, -4.0, wide, floor + 2.0));
+    }
+
+    // the trunks, with room left round Globi
+    const qreal tile = subCanopy_ ? 46.0 : 74.0;
+    const QRectF globi = globiRect();
+    for (qreal k = std::floor((shift - 60.0) / tile); k * tile - shift < w + 60.0; k += 1.0)
+    {
+        if (hash01(k + 801.0) > (subCanopy_ ? 0.85 : 0.55))
+            continue;
+        const qreal x = (k + 0.2 + 0.6 * hash01(k + 802.0)) * tile - shift;
+        const qreal wide = (subCanopy_ ? 10.0 : 7.0) + 6.0 * hash01(k + 803.0);
+        if (!globi.isEmpty() && x + wide > globi.left() - 4.0 && x - wide < globi.right() + 4.0)
+            continue;
+        const QColor own = mix(bark, bark.darker(130), hash01(k + 804.0));
+        p.setPen(Qt::NoPen);
+        p.setBrush(own);
+        p.drawRect(QRectF(x - wide / 2.0, -4.0, wide, floor + 6.0));
+        p.drawPolygon(QPolygonF { QPointF(x - wide / 2.0, floor - 8.0), QPointF(x - wide, floor + 2.0),
+                                  QPointF(x + wide, floor + 2.0), QPointF(x + wide / 2.0, floor - 8.0) });
+        p.setBrush(own.lighter(118));
+        p.drawRect(QRectF(x - wide / 2.0 + 1.0, -4.0, 0.25 * wide, floor + 2.0));
+        // its branches: a spruce's droop all the way down, a beech's reach up
+        p.setPen(QPen(own.darker(110), 1.6, Qt::SolidLine, Qt::RoundCap));
+        if (beech)
+        {
+            p.drawLine(QPointF(x, 70.0), QPointF(x - 20.0, 34.0));
+            p.drawLine(QPointF(x, 60.0), QPointF(x + 22.0, 26.0));
+        }
+        else
+        {
+            for (qreal y = 30.0; y < floor - 50.0; y += 16.0)
             {
-                if (r < 0.28)
-                    cactus(x, y, 34.0 + 20.0 * hash01(k + 72.0), shade(QColor(70, 110, 60)));
-                else if (r < 0.5)
-                    lump(x, y, 12.0 + 10.0 * hash01(k + 73.0), 5.0 + 4.0 * hash01(k + 74.0),
-                         shade(QColor(140, 100, 70)));
-                else if (r < 0.72)
-                    lump(x, y, 14.0, 6.0, shade(QColor(120, 115, 70)));   // scrub
-            });
-            break;
+                const qreal reach = 10.0 + 8.0 * hash01(k + y);
+                p.drawLine(QPointF(x, y), QPointF(x - reach, y + 6.0));
+                p.drawLine(QPointF(x, y + 4.0), QPointF(x + reach, y + 10.0));
+            }
+        }
+    }
 
-        default:
-            break;
+    paintGlobi(p, night);
+
+    // the canopy over it all: beech leaves (bare in winter) or spruce
+    const bool leafless = beech && seasonIndex_ == Winter;
+    const qreal depth = subCanopy_ ? 110.0 : 34.0;
+    QColor leaves = beech ? QColor(64, 116, 52) : QColor(26, 58, 40);
+    if (beech && seasonIndex_ == Autumn)
+        leaves = QColor(186, 116, 44);
+    if (snowy_ && !beech)
+        leaves = mix(leaves, QColor(225, 230, 238), 0.3);
+    // under it, the leaves come down in layers, the highest darkest
+    const int layers = subCanopy_ ? 3 : 1;
+    p.setPen(Qt::NoPen);
+    for (int layer = 0; layer < layers; ++layer)
+    {
+        const qreal down = (layer + 1.0) / layers;
+        const QColor own = leaves.darker(100 + 18 * (layers - 1 - layer));
+        for (qreal k = std::floor((shift - 60.0) / 26.0); k * 26.0 - shift < w + 60.0; k += 1.0)
+        {
+            const qreal salt = k + 37.0 * layer;
+            const qreal x = (k + 0.5 * layer) * 26.0 - shift;
+            if (leafless)
+            {
+                if (layer > 0)
+                    break;
+                p.setPen(QPen(bark.darker(115), 1.2));
+                p.drawLine(QPointF(x, 0), QPointF(x + 16.0 * (hash01(salt + 901.0) - 0.5),
+                                                  depth * (0.4 + 0.5 * hash01(salt + 902.0))));
+                p.setPen(Qt::NoPen);
+                continue;
+            }
+            p.setBrush(shade(mix(own, own.lighter(125), hash01(salt + 903.0))));
+            const qreal r = 18.0 + 16.0 * hash01(salt + 904.0);
+            p.drawEllipse(QPointF(x, depth * down * (0.2 + 0.6 * hash01(salt + 905.0))), r, 0.7 * r);
+        }
+    }
+}
+
+// where Globi stands on the forest floor, on the screen; empty if not in view
+QRectF FluxRunner::globiRect() const
+{
+    const QImage& art = globiArt();
+    if (globiX_ < 0.0 || art.isNull())
+        return QRectF();
+    const qreal high = GLOBI_HEIGHT;
+    const qreal wide = high * art.width() / art.height();
+    const qreal x = globiX_ - cameraX_ * FOREST_PARALLAX;
+    if (x + wide < -40.0 || x > viewWidth() + 40.0)
+        return QRectF();
+    return QRectF(x, groundLine_ - 6.0 - high, wide, high);
+}
+
+// Globi, bent over his magnifying glass at a couple of mushrooms
+void FluxRunner::paintGlobi(QPainter &p, qreal night) const
+{
+    const QRectF where = globiRect();
+    if (where.isEmpty())
+        return;
+    auto shade = [night](const QColor& c) { return mix(c, QColor(12, 16, 28), 0.85 * night); };
+
+    // the mushrooms under the glass
+    const qreal floor = where.bottom();
+    for (const auto& [dx, size] : { std::pair<qreal, qreal>(1.04, 1.0), std::pair<qreal, qreal>(1.14, 0.7) })
+    {
+        const QPointF foot(where.left() + dx * where.width(), floor);
+        p.setPen(Qt::NoPen);
+        p.setBrush(shade(QColor(232, 222, 200)));
+        p.drawRect(QRectF(foot.x() - 1.0 * size, foot.y() - 5.0 * size, 2.0 * size, 5.0 * size));
+        p.setBrush(shade(QColor(150, 86, 46)));
+        p.drawChord(QRectF(foot.x() - 4.0 * size, foot.y() - 8.0 * size, 8.0 * size, 7.0 * size), 0, 180 * 16);
+    }
+
+    // the picture, scaled once for this size and screen, darkened at night
+    static QImage scaled;
+    const qreal ratio = scale() * devicePixelRatioF();
+    const QSize pixels(qRound(where.width() * ratio), qRound(where.height() * ratio));
+    if (scaled.size() != pixels)
+        scaled = globiArt().scaled(pixels, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    if (night > 0.02)
+    {
+        QImage dark = scaled;
+        QPainter q(&dark);
+        q.setCompositionMode(QPainter::CompositionMode_SourceAtop);
+        q.fillRect(dark.rect(), QColor(12, 16, 28, static_cast<int>(0.8 * 255 * night)));
+        q.end();
+        p.drawImage(where, dark);
+    }
+    else
+    {
+        p.drawImage(where, scaled);
     }
 }
 
@@ -6644,21 +7012,6 @@ void FluxRunner::paintAtmosphereBack(QPainter &p) const
     const qreal viewLeft = cameraX_;
     const qreal viewRight = cameraX_ + viewWidth();
 
-    // a desert by day shimmers above the ground
-    if (site_ == Desert && nightAt(viewLeft + viewWidth() / 2.0) < 0.3)
-    {
-        p.setPen(QPen(QColor(255, 240, 210, 45), 1.4));
-        p.setBrush(Qt::NoBrush);
-        for (int k = 0; k < 4; ++k)
-        {
-            QPainterPath haze;
-            const qreal base = FLOOR - 190.0 - 14.0 * k;
-            haze.moveTo(viewLeft, base);
-            for (qreal x = viewLeft; x <= viewRight; x += 6.0)
-                haze.lineTo(x, base + 2.5 * std::sin(x * 0.05 + clockTime_ * (3.0 + k)));
-            p.drawPath(haze);
-        }
-    }
     for (int z = 0; z < zones_.size(); ++z)
     {
         const Zone& zone = zones_.at(z);
@@ -6770,7 +7123,7 @@ void FluxRunner::paintGround(QPainter &p) const
     QLinearGradient earth(0, FLOOR - 220, 0, FLOOR);
     // the site's own ground; a cropland out of season is bare soil
     const Site& site = sites().at(site_);
-    const bool bare = site_ == Cropland && seasonFactor_ < 0.3;
+    const bool bare = (site_ == Oensingen || site_ == Forel) && seasonFactor_ < 0.3;
     earth.setColorAt(0.0, bare ? QColor(85, 60, 40, 240) : site.fillTop);
     earth.setColorAt(1.0, bare ? QColor(30, 22, 15, 250) : site.fillBottom);
 
@@ -6893,42 +7246,13 @@ void FluxRunner::paintGround(QPainter &p) const
         }
     }
 
-    // the site's own ground: ice, glinting, and grass fires, flickering
+    // ice, glinting
     for (const auto& patch : patches_)
     {
         const qreal x0 = patch.start * BAR_W;
         const qreal x1 = (patch.end + 1) * BAR_W;
         if (x1 < cameraX_ - 40.0 || x0 > cameraX_ + viewWidth() + 40.0)
             continue;
-        if (patch.fire)
-        {
-            p.setPen(Qt::NoPen);
-            for (qreal x = x0 + 2.5; x < x1 - 1.0; x += 5.0)
-            {
-                const qreal top = groundTop(x);
-                if (!std::isfinite(top))
-                    continue;
-                const qreal flicker = 0.5 + 0.5 * std::sin(14.0 * clockTime_ + 0.7 * x);
-                const qreal tall = 10.0 + 9.0 * flicker;
-                const qreal sway = 1.5 * std::sin(9.0 * clockTime_ + x);
-                p.setBrush(QColor(230, 90, 30, 210));
-                p.drawPolygon(QPolygonF { QPointF(x - 3.5, top), QPointF(x + sway, top - tall),
-                                          QPointF(x + 3.5, top) });
-                p.setBrush(QColor(255, 210, 80, 230));
-                p.drawPolygon(QPolygonF { QPointF(x - 1.8, top), QPointF(x + 0.5 * sway, top - 0.55 * tall),
-                                          QPointF(x + 1.8, top) });
-            }
-            // and the smoke over it
-            p.setBrush(QColor(90, 85, 80, 70));
-            const qreal mid = (x0 + x1) / 2.0;
-            const qreal ground = groundTop(mid);
-            for (int k = 0; k < 3 && std::isfinite(ground); ++k)
-            {
-                const qreal age = std::fmod(0.8 * clockTime_ + k / 3.0, 1.0);
-                p.drawEllipse(QPointF(mid + 8.0 * age, ground - 24.0 - 40.0 * age), 5.0 + 6.0 * age, 4.0 + 5.0 * age);
-            }
-        }
-        else
         {
             QPolygonF sheet;
             for (qreal x = x0; x <= x1; x += SAMPLE_W)
@@ -7334,33 +7658,7 @@ void FluxRunner::paintFoes(QPainter &p) const
                 }
                 break;
             }
-            case FoeKind::DustDevil:
-            {
-                if (foe.defeated)
-                    break;
-                // a funnel of sand, wide at the top, spinning
-                p.setBrush(Qt::NoBrush);
-                for (int k = 0; k < 9; ++k)
-                {
-                    const qreal t = k / 8.0;
-                    const qreal y = f.y() - 4.0 - 48.0 * t;
-                    const qreal r = 3.0 + 13.0 * t;
-                    const qreal sway = 3.0 * std::sin(5.0 * clockTime_ + 0.8 * k);
-                    const int start = static_cast<int>(900.0 * clockTime_ + 70.0 * k) % 360;
-                    p.setPen(QPen(QColor(210, 180, 130, 110 + 12 * k), 1.6));
-                    p.drawArc(QRectF(f.x() + sway - r, y - 0.3 * r, 2 * r, 0.6 * r), start * 16, 250 * 16);
-                }
-                // grit kicked up at its foot
-                p.setPen(Qt::NoPen);
-                p.setBrush(QColor(200, 170, 120, 160));
-                for (int k = 0; k < 5; ++k)
-                {
-                    const qreal a = 7.0 * clockTime_ + 1.3 * k;
-                    p.drawEllipse(QPointF(f.x() + 9.0 * std::cos(a), f.y() - 3.0 - 2.5 * std::sin(a)), 1.4, 1.4);
-                }
-                break;
-            }
-            case FoeKind::Mosquito:
+            case FoeKind::Midge:
             {
                 if (foe.defeated)
                     break;
@@ -7382,7 +7680,7 @@ void FluxRunner::paintFoes(QPainter &p) const
             }
             case FoeKind::Faller:
             {
-                const bool rock = site_ == Mountain;
+                const bool rock = site_ == AlpWeissenstein;
                 const QPointF landing = foe.spawn.feet;
                 if (foe.timer > 0.0)
                 {
@@ -7528,7 +7826,7 @@ void FluxRunner::paintHeadgear(QPainter &p, const QPointF &feet, int frame, bool
     const qreal dx = head.found ? head.dx : spot.dx;
     const qreal headWidth = head.found ? head.width : 20.0;
     const QPointF brim(feet.x() + (left ? -dx : dx),
-                       feet.y() + (head.found ? head.top + 0.45 * headWidth : spot.top + 5));
+                       feet.y() + (head.found ? head.top + head.brim : spot.top + 5));
     const qreal scale = 1.05 * headWidth / 20.0;
     if (power_ == Power::Hat)
     {
@@ -7857,30 +8155,14 @@ QPixmap FluxRunner::figurePortrait(int figure, qreal dpr)
     return sheet.valid() ? sheet.frame(Stand, false, dpr) : QPixmap();
 }
 
-// the hat this site's loggers hold: its own, or now and then a cap
-FluxRunner::HatStyle FluxRunner::siteHat() const
+// the hat a logger holds: any style but the last one worn
+FluxRunner::HatStyle FluxRunner::randomHat() const
 {
-    if (chance(0.25))
-        return HatStyle::Cap;
-    switch (site_)
-    {
-        case Desert:
-            return HatStyle::Sombrero;
-        case Savanna:
-            return HatStyle::Safari;
-        case Grassland:
-        case Cropland:
-            return HatStyle::Cowboy;
-        case Tundra:
-            return HatStyle::Beanie;
-        case Mountain:
-            return HatStyle::Tyrolean;
-        case Forest:
-            return HatStyle::Ranger;
-        case Wetland:
-            return HatStyle::Souwester;
-    }
-    return HatStyle::Cap;
+    constexpr int styles = static_cast<int>(HatStyle::Souwester) + 1;
+    int style = QRandomGenerator::global()->bounded(styles - 1);
+    if (style >= static_cast<int>(hatStyle_))
+        ++style;
+    return static_cast<HatStyle>(style);
 }
 
 // A hat, drawn facing right around base: the middle of its brim line, at
@@ -8436,6 +8718,7 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     board_(QDir(ScoreBoard::dataDir(QStringLiteral("Flux Run"))).filePath(QStringLiteral("scores.json"))),
     player_(new QComboBox),
     runners_(new QButtonGroup(this)),
+    siteBox_(new QComboBox),
     continue_(makeButton()),
     scores_(new ScoreBox),
     dataLine_(makeText()),
@@ -8498,6 +8781,14 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
         runnerRow->addWidget(w);
     runnerRow->addStretch(1);
 
+    //> Where the run goes: a different site each level, or one site all the way.
+    siteBox_->addItem(tr("Swiss tour: a different site each level"), -1);
+    for (int site = 0; site < FluxRunner::siteCount(); ++site)
+        siteBox_->addItem(FluxRunner::siteLabel(site), site);
+    auto siteLabel = makeText(tr("Site:"));
+    siteLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+    auto siteRow = centredRow({ siteLabel, siteBox_ });
+
     connect(continue_, &QPushButton::clicked, this, &FluxRunnerPanel::resume);
     auto settings = makeButton(tr("Settings"));
     connect(settings, &QPushButton::clicked, this, &FluxRunnerPanel::openSettings);
@@ -8552,6 +8843,7 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     columnLayout->addWidget(dataLine_);
     columnLayout->addLayout(playerRow);
     columnLayout->addLayout(runnerRow);
+    columnLayout->addLayout(siteRow);
     columnLayout->addLayout(modeRow);
     auto boxes = new QHBoxLayout;
     boxes->setSpacing(fontMetrics().height());
@@ -8659,7 +8951,9 @@ void FluxRunnerPanel::launch()
     if (name.isEmpty())
         return;
     // a new run: its entry comes with the first level's end
-    board_.touch(name).data[QStringLiteral("figure")] = figure_;
+    ScoreBoard::Player& player = board_.touch(name);
+    player.data[QStringLiteral("figure")] = figure_;
+    player.data[QStringLiteral("site")] = siteBox_->currentData().toInt();
     board_.save();
     runId_.clear();
     startLoading(sample(loadingSteps(), 4), 450, [this]() { play(); });
@@ -8692,6 +8986,7 @@ void FluxRunnerPanel::play()
     GameAudio::instance().startMusic();
     // a new run, with its own entry on the board
     runId_.clear();
+    game_->setSiteChoice(siteBox_->currentData().toInt());
     game_->startRun(figure_);
 }
 
@@ -8858,6 +9153,7 @@ void FluxRunnerPanel::setModeEnabled(bool enabled)
     player_->setEnabled(enabled);
     for (QPushButton* button : std::as_const(runnerButtons_))
         button->setEnabled(enabled);
+    siteBox_->setEnabled(enabled);
     kinectButton_->setEnabled(enabled && KinectSensor::runtimeAvailable());
 }
 
@@ -8996,6 +9292,8 @@ void FluxRunnerPanel::choosePlayer(const QString &name)
     const ScoreBoard::Player* known = board_.player(name);
     if (known && known->data.contains(QStringLiteral("figure")))
         setFigure(known->data.value(QStringLiteral("figure")).toInt());
+    if (known && known->data.contains(QStringLiteral("site")))
+        setSite(known->data.value(QStringLiteral("site")).toInt());
 
     const QJsonObject run = known ? known->data.value(QStringLiteral("resume")).toObject()
                                   : QJsonObject();
@@ -9015,6 +9313,12 @@ void FluxRunnerPanel::setFigure(int figure)
     figure_ = std::clamp(figure, 0, FluxRunner::FIGURE_COUNT - 1);
     if (QAbstractButton* button = runners_->button(figure_))
         button->setChecked(true);
+}
+
+void FluxRunnerPanel::setSite(int site)
+{
+    const int index = siteBox_->findData(site);
+    siteBox_->setCurrentIndex(std::max(index, 0));
 }
 
 // carry on a run from where the player last got to: that level, three lives
@@ -9042,8 +9346,10 @@ void FluxRunnerPanel::resume()
     cp.qualityWeight = run.value(QStringLiteral("qualityWeight")).toDouble();
     cp.firstSite = run.value(QStringLiteral("firstSite")).toString();
     cp.figure = run.value(QStringLiteral("figure")).toInt(figure_);
+    cp.site = run.value(QStringLiteral("site")).toInt(-1);
     runId_ = run.value(QStringLiteral("runId")).toString();
     setFigure(cp.figure);
+    setSite(cp.site);
     board_.touch(name);
     board_.save();
 
@@ -9079,6 +9385,7 @@ void FluxRunnerPanel::saveCheckpoint()
         { QStringLiteral("qualityWeight"), cp.qualityWeight },
         { QStringLiteral("firstSite"), cp.firstSite },
         { QStringLiteral("figure"), cp.figure },
+        { QStringLiteral("site"), cp.site },
         { QStringLiteral("runId"), runId_ }
     };
     board_.save();
@@ -9090,7 +9397,10 @@ void FluxRunnerPanel::recordRun(const FluxRunner::Result &result)
     const QString name = playerName();
     if (name.isEmpty())
         return;
-    const QString detail = tr("level %1").arg(result.level);
+    QString detail = tr("level %1").arg(result.level);
+    const QString site = FluxRunner::siteName(game_->siteChoice());
+    if (!site.isEmpty())
+        detail += QStringLiteral(" \u00b7 ") + site;
     if (runId_.isEmpty() || !board_.update(runId_, result.score, detail))
         runId_ = board_.add(name, result.score, detail);
     // the checkpoint learns which entry it belongs to

@@ -32,6 +32,7 @@ class TestLevels : public QObject
 private slots:
     void initTestCase();
     void everyLevelBuilds();
+    void everySiteBuilds();
     void troubleKeepsRising();
     void lessHelpLater();
 
@@ -43,16 +44,17 @@ private:
         int failures = 0;       // builds that never passed the check
     };
 
-    Stats build(int level, int count);
+    Stats build(int level, int count, int site = -1);
 
     static const int LEVELS = 20;
     static const int BUILDS = 30;
     QList<Stats> stats_;
 };
 
-TestLevels::Stats TestLevels::build(int level, int count)
+TestLevels::Stats TestLevels::build(int level, int count, int site)
 {
     FluxRunner runner;
+    runner.setSiteChoice(site);
     Stats stats;
     for (int i = 0; i < count; ++i)
     {
@@ -60,6 +62,11 @@ TestLevels::Stats TestLevels::build(int level, int count)
         runner.level_ = level;
         runner.spec_ = FluxRunner::specFor(level);
         runner.drawSetting();
+        if (site >= 0 && runner.site_ != site)
+        {
+            ++stats.failures;
+            continue;
+        }
         bool built = false;
         for (int attempt = 0; attempt < 20 && !built; ++attempt)
             built = runner.generateLevel(true) && runner.verifyLevel();
@@ -113,6 +120,20 @@ void TestLevels::everyLevelBuilds()
         QVERIFY2(failures <= BUILDS / 10,
                  qPrintable(QStringLiteral("level %1 failed %2 of %3 builds")
                                 .arg(level).arg(failures).arg(BUILDS)));
+    }
+}
+
+void TestLevels::everySiteBuilds()
+{
+    // a player who picks one site gets that site, early on and late
+    for (int site = 0; site < FluxRunner::siteCount(); ++site)
+    {
+        for (const int level : { 1, 8, 16 })
+        {
+            const int failures = build(level, 10, site).failures;
+            QVERIFY2(failures <= 1, qPrintable(QStringLiteral("%1, level %2: %3 of 10 builds failed")
+                                                   .arg(FluxRunner::siteName(site)).arg(level).arg(failures)));
+        }
     }
 }
 

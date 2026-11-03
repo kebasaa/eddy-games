@@ -2,16 +2,20 @@
 
 Two easter eggs from the EddyFlow GUI as standalone, full-screen games:
 
-- **Flux Run** (`Flux Run/`): a side-scroller across a week of raw eddy covariance data. Run to the flux tower before the deadline, with a site hat on your head and, now and then, the ETHZ rover to ride. Bump its key out of a logger and you can drive it, right over the data gaps; Space or Esc gets you off, and it trundles away on its own. The levels keep getting harder up to level 16.
+- **Flux Run** (`Flux Run/`): a side-scroller across a week of raw eddy covariance data at the Swiss FluxNet sites. Run to the flux tower before the deadline, with a hat on your head and, now and then, the ETHZ rover to ride. Bump its key out of a logger and you can drive it, right over the data gaps; Space or Esc gets you off, and it trundles away on its own. The levels keep getting harder up to level 16.
 - **Despiking Arena** (`Despiking Arena/`): shoot the spike demons before they escape into your w′ series, and when the sonic gets knocked out of level, shoot the spinning axes to rotate the wind.
 
 Both open full-screen, with music while you play and sound effects. F11 switches to a window and back, M mutes the sound, Ctrl+Q quits, and Esc goes back to the menu (or quits from it). In Flux Run, Esc pauses a run, and Q gives up a paused run. Each menu has a How to play box that follows the chosen controls.
 
 ## Players and the Top 10
 
-Before playing, type your name, or pick it from the list of earlier players (most recent first). Every round or run goes on the game's Top 10, and the result screen says where it landed. In Flux Run you also pick your runner from three. A run can be carried on later: pick your name and press *Continue from level N*, and the same run's entry on the board goes up.
+Before playing, type your name, or pick it from the list of earlier players (most recent first). Every round or run goes on the game's Top 10, and the result screen says where it landed. In Flux Run you also pick your runner from five, and where to run: the *Swiss tour* takes you to a different site each level, or pick one site for the whole run. A run can be carried on later: pick your name and press *Continue from level N*, and the same run's entry on the board goes up.
 
 The scores live in `scores.json` beside the exe, so they travel with the portable folder. If that folder is read-only, they go to `%LOCALAPPDATA%\eddy-games\<game>\` instead.
+
+## The Flux Run sites
+
+The levels are played at the eight active [Swiss FluxNet](https://swissfluxnet.ethz.ch/index.php/sites/) sites: Lägeren (CH-LAE), Davos (CH-DAV), Hönggerberg (CH-HON), Alp Weissenstein (CH-AWS), Chamau (CH-CHA), Früebüel (CH-FRU), Oensingen (CH-OE2) and Forel (CH-FOR). At Lägeren and Davos you run through the forest, and now and then at their sub-canopy stations (CH-LAS, CH-DAS) under the trees. Each site has its own country on the horizon and its own danger: cones and beechnuts, rockfall, ice, midges, cows or tractors. From level 7 a winter week under the Hochnebel can turn up at the lowland sites. The ETH main building shows on the horizon about once a level, and in the forest you may meet Globi with his magnifying glass.
 
 ## Settings, and playing on your own data
 
@@ -77,4 +81,4 @@ To run them, configure a game with `-DBUILD_TESTING=ON`, build it, and run `ctes
 
 ## Licence
 
-Both games, including their images and sound effects, are licensed under the GNU General Public License, version 3 (`LICENSE`, and a copy in each game folder). The exception is the music: the tracks in `assets\` are copyright Suno AI and not covered by the GPL (see `assets\NOTICE.txt`). The portable folders ship the GPL with the miniaudio and Qt licences.
+Both games, including their images and sound effects, are licensed under the GNU General Public License, version 3 (`LICENSE`, and a copy in each game folder). The exceptions are the music, whose tracks in `assets\` are copyright Suno AI, and Flux Run's picture of Globi (`assets\globi.png`), a character of Globi Verlag; neither is covered by the GPL (see `assets\NOTICE.txt`). The portable folders ship the GPL with the miniaudio and Qt licences.

@@ -112,6 +112,7 @@ public:
         qreal qualityWeight = 0.0;
         QString firstSite;
         int figure = 0;
+        int site = -1;      // the site chosen, or -1 for the tour
     };
 
     explicit FluxRunner(QWidget* parent = nullptr);
@@ -120,6 +121,15 @@ public:
     static const int FIGURE_COUNT = 5;
     /// a runner's picture, standing, for choosing between them
     static QPixmap figurePortrait(int figure, qreal dpr);
+
+    /// how many sites there are to choose from, and each one's name, and
+    /// its name with its code and land cover
+    static int siteCount();
+    static QString siteName(int site);
+    static QString siteLabel(int site);
+    /// where the runs are played: one site, or -1 for a different one each level
+    void setSiteChoice(int site);
+    int siteChoice() const { return siteChoice_; }
 
     /// a new run: three lives, no score, one of the figures, level 1
     void startRun(int figure);
@@ -177,7 +187,7 @@ private:
     // the hats a logger can hold; each site has its own, and caps are everywhere
     enum class HatStyle { Cap, Cowboy, Sombrero, Safari, Beanie, Tyrolean, Ranger, Souwester };
     // the shared foes first, then each site's own
-    enum class FoeKind { Reviewer, Bubble, Puff, Cow, Tractor, DustDevil, Mosquito, Faller };
+    enum class FoeKind { Reviewer, Bubble, Puff, Cow, Tractor, Midge, Faller };
 
     // everything that makes one level harder than another, from its number;
     // each knob is clamped to a cap the jump can always manage
@@ -369,7 +379,6 @@ private:
     {
         int start;
         int end;
-        bool fire;
         bool announced;
     };
 
@@ -426,6 +435,7 @@ private:
     int zoneAt(qreal x) const;
     bool inThermal(qreal x) const;
     bool raining(qreal x) const;
+    bool icyGround() const;
     int patchAt(qreal x) const;         // the patch under x, or -1
     qreal gust(int zone) const;
     qreal rhythmDensity(int t) const;
@@ -462,7 +472,7 @@ private:
     void release(Control control);
     void addPop(const QPointF& world, const QString& text, const QColor& color);
     void announce(const QString& text, const QColor& color);
-    void noticeDanger();
+    void noticeDanger(int danger);
     qreal levelQuality() const;
     Result result() const;
 
@@ -470,7 +480,11 @@ private:
     void paintSky(QPainter& p) const;
     void paintParallax(QPainter& p) const;
     void paintFarScenery(QPainter& p, qreal night) const;
+    void paintEthBuilding(QPainter& p, qreal x, qreal ground, const QColor& hills, qreal night) const;
     void paintNearScenery(QPainter& p, qreal night) const;
+    void paintForest(QPainter& p, qreal night) const;
+    QRectF globiRect() const;
+    void paintGlobi(QPainter& p, qreal night) const;
     void paintAxes(QPainter& p) const;
     void paintAtmosphereBack(QPainter& p) const;
     void paintGround(QPainter& p) const;
@@ -485,7 +499,7 @@ private:
     void paintOverlay(QPainter& p) const;
     int playerFrame() const;
     void paintHeadgear(QPainter& p, const QPointF& feet, int frame, bool left) const;
-    HatStyle siteHat() const;
+    HatStyle randomHat() const;
     static void paintHat(QPainter& p, HatStyle style, const QPointF& base, bool left,
                          qreal scale = 1.0);
 
@@ -541,7 +555,12 @@ private:
     // the level's setting: a site, a date, a time of day, the weather
     LevelSpec spec_;
     int level_;
+    int siteChoice_ = -1;   // the player's site, or -1 for the tour
     int site_;
+    bool subCanopy_ = false;    // at the site's sub-canopy station
+    qreal ethX_ = -1.0;         // the ETH building, on the far horizon, or -1
+    qreal globiX_ = -1.0;       // Globi, in the forest, or -1
+    qreal groundLine_ = 230.0;  // the trace's usual height
     QString siteName_;
     QString siteCode_;
     QString season_;
@@ -650,6 +669,7 @@ private:
     QString playerName() const;
     void choosePlayer(const QString& name);
     void setFigure(int figure);
+    void setSite(int site);
     void resume();
     void saveCheckpoint();
     void recordRun(const FluxRunner::Result& result);
@@ -695,6 +715,7 @@ private:
     QComboBox* player_;
     QButtonGroup* runners_;
     QList<QPushButton*> runnerButtons_;
+    QComboBox* siteBox_;
     QPushButton* continue_;
     ScoreBox* scores_;
     QLabel* dataLine_;
