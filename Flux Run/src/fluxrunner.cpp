@@ -125,6 +125,15 @@ const qreal ROVER_DECK_HALF_SHARE = 0.44;
 const qreal ROVER_WHEELS[3] { -0.394, -0.06, 0.385 };
 // it tilts with the ground, but no further than this
 const qreal ROVER_MAX_SLOPE = 0.47;     // 25 degrees
+// driven: a little faster than running; a step up taller than a wheel is a
+// wall that stops it
+const qreal DRIVE_SPEED = 1.1 * 240.0;
+const qreal DRIVE_ACCEL = 600.0;
+const qreal WHEEL_CLIMB = 16.0;
+// left after a drive, it goes its own way, very slowly
+const qreal ROVER_AWAY_SPEED = 18.0;
+// where the driver stands, from the middle, as a share of its width
+const qreal ROVER_SEAT = 0.12;
 const qreal PLAYER_HEIGHT = 56.0;
 const qreal CROUCH_HEIGHT = 36.0;
 const qreal DEATH_DEPTH = 70.0;
@@ -3027,6 +3036,10 @@ FluxRunner::FluxRunner(QWidget* parent) :
     hasRover_ = false;
     rover_ = Rover { 0.0, 0.0, 0.0, 1, 0.0, 0.0 };
     onRover_ = false;
+    hasRoverKey_ = false;
+    driving_ = false;
+    roverAway_ = false;
+    roverVel_ = 0.0;
 
     // any size: the view is scaled to the height, and as wide as that allows
     setMinimumSize(320, 240);
@@ -4933,6 +4946,13 @@ FluxRunner::Move FluxRunner::moveBody(Body &body, qreal dt, qreal stepUp)
 
 void FluxRunner::updatePlayer(qreal dt)
 {
+    if (driving_ && hasRover_)
+    {
+        drive(dt);
+        jumpBuffer_ = std::max(jumpBuffer_ - dt, 0.0);
+        return;
+    }
+
     Body& b = player_;
     const int dir = ((held_ & KeyRight) ? 1 : 0) - ((held_ & KeyLeft) ? 1 : 0);
     crouching_ = (held_ & KeyDown) && b.grounded;
@@ -5056,6 +5076,8 @@ void FluxRunner::updatePlayer(qreal dt)
         }
     }
     onRover_ = riding;
+    if (riding && hasRoverKey_)
+        startDriving();
 
     if (b.grounded)
     {
@@ -5347,6 +5369,11 @@ void FluxRunner::updatePickups(qreal dt)
                 addPop(where, pickFresh(coffeePops()), AMBER);
                 sound("coffee");
                 break;
+            case Item::RoverKey:
+                hasRoverKey_ = true;
+                addPop(where, tr("ROVER KEY! STAND ON THE ROVER TO DRIVE IT"), AMBER);
+                sound("rover_beep");
+                break;
             case Item::Coin:
                 break;
         }
@@ -5580,6 +5607,11 @@ void FluxRunner::die(bool pit)
 {
     diedInPit_ = pit;
     state_ = State::Dying;
+    if (driving_)
+    {
+        driving_ = false;
+        roverAway_ = true;
+    }
     // the deadline has its own alarm
     if (!diedOfDeadline_)
         sound("die");
@@ -5826,6 +5858,15 @@ void FluxRunner::keyPressEvent(QKeyEvent *event)
     if (state_ == State::Idle || !isGameKey(event->key()) || commandModifiers(event))
     {
         QWidget::keyPressEvent(event);
+        return;
+    }
+
+    // at the wheel, Esc gets off the rover rather than pausing
+    if (driving_ && state_ == State::Running && event->key() == Qt::Key_Escape)
+    {
+        event->accept();
+        if (!event->isAutoRepeat())
+            leaveRover();
         return;
     }
 
@@ -7023,6 +7064,20 @@ void FluxRunner::paintThings(QPainter &p) const
                     p.drawLine(QPointF(x, f.y() - 15), QPointF(x + std::sin(clockTime_ * 6 + i) * 1.5, f.y() - 21));
                 }
                 break;
+            case Item::RoverKey:
+            {
+                // a gold key, bobbing
+                const QPointF k(f.x(), f.y() - 10 + 2.0 * std::sin(clockTime_ * 4.0));
+                p.setPen(QPen(QColor(150, 110, 20), 1.2));
+                p.setBrush(QColor(245, 200, 60));
+                p.drawEllipse(k + QPointF(-5, 0), 4.5, 4.5);
+                p.drawRect(QRectF(k.x() - 1, k.y() - 1.5, 10, 3));
+                p.drawRect(QRectF(k.x() + 5, k.y() + 1.5, 2, 3));
+                p.drawRect(QRectF(k.x() + 8, k.y() + 1.5, 2, 4));
+                p.setBrush(QColor(60, 45, 20));
+                p.drawEllipse(k + QPointF(-5, 0), 1.6, 1.6);
+                break;
+            }
             case Item::Coin:
                 break;
         }
@@ -7497,6 +7552,10 @@ void FluxRunner::placeRover()
 {
     hasRover_ = false;
     onRover_ = false;
+    hasRoverKey_ = false;
+    driving_ = false;
+    roverAway_ = false;
+    roverVel_ = 0.0;
     if (!RoverSprite::instance().valid() || !chance(ROVER_CHANCE))
         return;
 
@@ -7549,57 +7608,225 @@ void FluxRunner::placeRover()
     hasRover_ = true;
     // on its wheels from the start, the title card included
     updateRover(0.0);
+
+    //> The key that lets the runner drive it: in the last ordinary logger
+    //> before its stretch, so it is found on the way there.
+    int keyBlock = -1;
+    for (int i = 0; i < blocks_.size(); ++i)
+    {
+        const Block& block = blocks_.at(i);
+        if (block.item == Item::Coin && (block.column + 1) * BAR_W < rover_.minX - width / 2
+            && (keyBlock < 0 || block.column > blocks_.at(keyBlock).column))
+            keyBlock = i;
+    }
+    if (keyBlock >= 0)
+    {
+        Block& block = blocks_[keyBlock];
+        blockCoins_ -= std::max(block.coinsLeft, 0);
+        block.coinsLeft = 0;
+        block.item = Item::RoverKey;
+    }
+}
+
+//> Where the rover rests at x: on all three wheels where the ground allows,
+//> or else on the two the third does not stick up past, tilting to suit (y
+//> grows downwards, so a wheel is clear of the ground where the line is above
+//> it). With one wheel over a pit it rolls on, level with how it was, so its
+//> long wheelbase bridges the gap; with none on the ground it cannot be there.
+bool FluxRunner::roverRest(qreal x, qreal &ground, qreal &slope) const
+{
+    const qreal width = ROVER_HEIGHT * RoverSprite::instance().aspect();
+    std::array<QPointF, 3> wheel;
+    std::array<bool, 3> on {};
+    int count = 0;
+    for (int i = 0; i < 3; ++i)
+    {
+        const qreal wx = x + ROVER_WHEELS[i] * width;
+        const qreal g = groundTop(wx);
+        wheel[i] = QPointF(wx, g);
+        on[i] = std::isfinite(g);
+        count += on[i] ? 1 : 0;
+    }
+    if (count == 0)
+        return false;
+    if (count == 1)
+    {
+        // over a pit: as it was, resting on the one wheel that has ground
+        const int i = on[0] ? 0 : on[1] ? 1 : 2;
+        slope = rover_.slope;
+        ground = wheel[i].y() - slope * (wheel[i].x() - x);
+        return true;
+    }
+
+    auto clearOf = [&](int a, int b, int other)
+    {
+        if (!on[other])
+            return true;
+        const qreal sl = (wheel[b].y() - wheel[a].y()) / (wheel[b].x() - wheel[a].x());
+        return wheel[a].y() + sl * (wheel[other].x() - wheel[a].x()) <= wheel[other].y() + 0.5;
+    };
+    int a = -1, b = -1;
+    for (const auto& pair : { std::pair<int, int>(0, 2), std::pair<int, int>(0, 1), std::pair<int, int>(1, 2) })
+    {
+        const int other = 3 - pair.first - pair.second;
+        if (on[pair.first] && on[pair.second] && clearOf(pair.first, pair.second, other))
+        {
+            a = pair.first;
+            b = pair.second;
+            break;
+        }
+    }
+    if (a < 0)
+        return false;
+    slope = std::clamp((wheel[b].y() - wheel[a].y()) / (wheel[b].x() - wheel[a].x()),
+                       -ROVER_MAX_SLOPE, ROVER_MAX_SLOPE);
+    ground = wheel[a].y() + slope * (x - wheel[a].x());
+    // capped, it may not reach every wheel: then no wheel goes into the ground
+    for (int i = 0; i < 3; ++i)
+    {
+        if (on[i])
+            ground = std::min(ground, wheel[i].y() - slope * (wheel[i].x() - x));
+    }
+    return true;
+}
+
+// the rover by dx, unless the way is shut: no ground, a wall or a needle
+// (higher than a wheel above where the leading wheel is), the level's ends,
+// or the edge of the view
+bool FluxRunner::moveRover(qreal dx)
+{
+    if (dx == 0.0)
+        return true;
+    const qreal width = ROVER_HEIGHT * RoverSprite::instance().aspect();
+    const qreal lo = std::max(LEAD * BAR_W + width / 2, cameraX_ + width / 2);
+    const qreal hi = (towerColumn_ - 2) * BAR_W - width / 2;
+    const qreal x = std::clamp(rover_.x + dx, lo, hi);
+    if (std::abs(x - rover_.x) < 1e-6)
+        return false;
+    // the leading wheel: ground ahead of it higher than it can climb is a wall
+    const qreal lead = (dx > 0.0 ? ROVER_WHEELS[2] : ROVER_WHEELS[0]) * width;
+    const qreal wheelNow = rover_.ground + rover_.slope * lead;
+    const qreal ahead = groundTop(x + lead);
+    if (std::isfinite(ahead) && wheelNow - ahead > WHEEL_CLIMB)
+        return false;
+    qreal ground = 0.0, slope = 0.0;
+    if (!roverRest(x, ground, slope))
+        return false;
+    rover_.x = x;
+    rover_.ground = ground;
+    rover_.slope = slope;
+    return true;
 }
 
 void FluxRunner::updateRover(qreal dt)
 {
     if (!hasRover_)
         return;
-    rover_.x += rover_.dir * ROVER_SPEED * dt;
-    if (rover_.x >= rover_.maxX)
-    {
-        rover_.x = rover_.maxX;
-        rover_.dir = -1;
-    }
-    else if (rover_.x <= rover_.minX)
-    {
-        rover_.x = rover_.minX;
-        rover_.dir = 1;
-    }
-    //> It rests on its wheels: on all three where the ground allows, or else
-    //> on the two the third does not stick up past, tilting to suit. y grows
-    //> downwards, so a wheel is clear of the ground where the line is above it.
     const qreal width = ROVER_HEIGHT * RoverSprite::instance().aspect();
     const qreal half = 0.4 * width;
-    std::array<QPointF, 3> wheel;
-    for (int i = 0; i < 3; ++i)
+
+    if (driving_)
     {
-        const qreal x = rover_.x + ROVER_WHEELS[i] * width;
-        wheel[i] = QPointF(x, groundTop(x));
+        // the driver moves it, in drive()
     }
-    auto clearOf = [&](int a, int b, int other)
+    else if (roverAway_)
     {
-        const qreal slope = (wheel[b].y() - wheel[a].y()) / (wheel[b].x() - wheel[a].x());
-        return wheel[a].y() + slope * (wheel[other].x() - wheel[a].x()) <= wheel[other].y() + 0.5;
-    };
-    int a = 0, b = 2;
-    if (!clearOf(0, 2, 1))
-    {
-        a = clearOf(0, 1, 2) ? 0 : 1;
-        b = a == 0 ? 1 : 2;
+        // its own slow way, turning back where it cannot go on
+        const qreal before = rover_.x;
+        moveRover(rover_.dir * ROVER_AWAY_SPEED * dt);
+        if (dt > 0.0 && std::abs(rover_.x - before) < 1e-6)
+            rover_.dir = -rover_.dir;
     }
-    const qreal slope = std::clamp((wheel[b].y() - wheel[a].y()) / (wheel[b].x() - wheel[a].x()),
-                                   -ROVER_MAX_SLOPE, ROVER_MAX_SLOPE);
-    rover_.slope = slope;
-    rover_.ground = wheel[a].y() + slope * (rover_.x - wheel[a].x());
-    // capped, it may not reach every wheel: then no wheel goes into the ground
-    for (const QPointF& w : wheel)
-        rover_.ground = std::min(rover_.ground, w.y() - slope * (w.x() - rover_.x));
+    else
+    {
+        // to and fro along its stretch
+        rover_.x += rover_.dir * ROVER_SPEED * dt;
+        if (rover_.x >= rover_.maxX)
+        {
+            rover_.x = rover_.maxX;
+            rover_.dir = -1;
+        }
+        else if (rover_.x <= rover_.minX)
+        {
+            rover_.x = rover_.minX;
+            rover_.dir = 1;
+        }
+        qreal ground = rover_.ground, slope = rover_.slope;
+        if (roverRest(rover_.x, ground, slope))
+        {
+            rover_.ground = ground;
+            rover_.slope = slope;
+        }
+    }
 
     // its hum while it is in view
     const qreal view = viewWidth();
     const bool inView = rover_.x + half > cameraX_ && rover_.x - half < cameraX_ + view;
     GameAudio::instance().setLoop(QStringLiteral("rover_hum"), inView && state_ == State::Running);
+}
+
+// standing on the rover with the key: the runner takes the wheel
+void FluxRunner::startDriving()
+{
+    driving_ = true;
+    hasRoverKey_ = false;
+    roverVel_ = 0.0;
+    sound("rover_beep");
+    addPop(QPointF(rover_.x, rover_.ground - ROVER_HEIGHT - 10.0),
+           keyboardMovement_ ? tr("DRIVING THE ROVER! SPACE OR ESC TO GET OFF")
+                             : tr("DRIVING THE ROVER! JUMP TO GET OFF"),
+           AMBER);
+}
+
+// at the wheel: left and right drive it, and the driver goes where it goes
+void FluxRunner::drive(qreal dt)
+{
+    Body& b = player_;
+    const int dir = ((held_ & KeyRight) ? 1 : 0) - ((held_ & KeyLeft) ? 1 : 0);
+    const qreal target = dir * DRIVE_SPEED;
+    const qreal step = DRIVE_ACCEL * dt;
+    roverVel_ = std::abs(target - roverVel_) <= step ? target
+                                                     : roverVel_ + std::copysign(step, target - roverVel_);
+    if (dir != 0)
+    {
+        facingLeft_ = dir < 0;
+        rover_.dir = dir;
+    }
+    if (!moveRover(roverVel_ * dt))
+        roverVel_ = 0.0;
+
+    const qreal width = ROVER_HEIGHT * RoverSprite::instance().aspect();
+    const qreal seat = rover_.x + (facingLeft_ ? -ROVER_SEAT : ROVER_SEAT) * width;
+    b.feet = QPointF(seat, rover_.ground + rover_.slope * (seat - rover_.x)
+                               - ROVER_DECK_SHARE * ROVER_HEIGHT);
+    b.vel = QPointF(roverVel_, 0.0);
+    b.grounded = true;
+    crouching_ = false;
+    b.height = PLAYER_HEIGHT;
+    coyote_ = COYOTE_S;
+    runDistance_ += std::abs(roverVel_) * dt;
+
+    // a jump hops off
+    if (jumpBuffer_ > 0.0)
+    {
+        jumpBuffer_ = 0.0;
+        leaveRover();
+    }
+}
+
+// off the rover, with a hop; it drives on by itself, slowly, the other way
+void FluxRunner::leaveRover()
+{
+    if (!driving_)
+        return;
+    driving_ = false;
+    onRover_ = false;
+    roverAway_ = true;
+    rover_.dir = facingLeft_ ? 1 : -1;
+    roverVel_ = 0.0;
+    player_.vel = QPointF(player_.vel.x(), -0.8 * JUMP_V);
+    player_.grounded = false;
+    sound("jump");
 }
 
 void FluxRunner::paintRover(QPainter &p) const
@@ -8033,7 +8260,8 @@ void FluxRunner::paintHud(QPainter &p) const
 
     p.setPen(lives_ <= 1 ? DANGER : AMBER);
     p.drawText(text, Qt::AlignVCenter | Qt::AlignLeft,
-               QStringLiteral("♥ ×%1 · L%2").arg(lives_).arg(level_));
+               QStringLiteral("♥ ×%1 · L%2").arg(lives_).arg(level_)
+                   + (hasRoverKey_ ? tr(" · ROVER KEY") : driving_ ? tr(" · DRIVING") : QString()));
 
     const int total = static_cast<int>(coins_.size()) + blockCoins_;
     const int coverage = qRound(100.0 * coinCount_ / std::max(total, 1));
@@ -8574,6 +8802,9 @@ void FluxRunnerPanel::showHowTo(bool kinect)
             { tr("Crouch"), tr("↓ or S. On a sampling tube, it takes you down the tube.") },
             loggers,
             { tr("Throw the filter"), tr("X or Shift, once you have a filter.") },
+            { tr("Drive the rover"), tr("Bump the rover key out of a logger, then stand on the "
+                                        "rover: \u2190 \u2192 drive it, over the gaps too. Space or Esc "
+                                        "gets off.") },
             { tr("Pause"), tr("P or Esc. While paused, Q gives up the run.") }
         }, tr("M mutes the sound · F11 window or full screen · Ctrl+Q quits"));
         return;
@@ -8591,6 +8822,8 @@ void FluxRunnerPanel::showHowTo(bool kinect)
         { tr("Crouch"), tr("Squat down. On a sampling tube, it takes you down the tube.") },
         loggers,
         { tr("Throw the filter"), tr("Throw overarm towards the screen, once you have a filter.") },
+        { tr("Drive the rover"), tr("With the rover key from a logger, stand on the rover and run "
+                                    "on the spot to drive it, over the gaps too. Jump to get off.") },
         { tr("Pause, carry on"), tr("Hold both hands above your head for a second.") }
     }, tr("Esc pauses, and Q then gives up the run · M mutes the sound · F11 window or full screen · Ctrl+Q quits"));
 }

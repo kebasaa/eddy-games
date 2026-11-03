@@ -173,7 +173,7 @@ private:
     enum class State { Idle, Card, Running, Paused, Dying, Piping, Cleared, Over };
     enum KeyBit : unsigned { KeyLeft = 1, KeyRight = 2, KeyJump = 4, KeyDown = 8 };
     enum class Power { Small, Hat, Filter };
-    enum class Item { Coin, Hat, Filter, Coffee };
+    enum class Item { Coin, Hat, Filter, Coffee, RoverKey };
     // the hats a logger can hold; each site has its own, and caps are everywhere
     enum class HatStyle { Cap, Cowboy, Sombrero, Safari, Beanie, Tyrolean, Ranger, Souwester };
     // the shared foes first, then each site's own
@@ -402,6 +402,13 @@ private:
     void placeThings();
     void placeRover();
     void updateRover(qreal dt);
+    // where the rover would rest at x: false where it cannot stand there
+    bool roverRest(qreal x, qreal& ground, qreal& slope) const;
+    // moves the rover by dx if it can go there; false if something stops it
+    bool moveRover(qreal dx);
+    void startDriving();
+    void drive(qreal dt);
+    void leaveRover();
     void paintRover(QPainter& p) const;
     int columnCount() const { return static_cast<int>(bars_.size()); }
     int columnOf(qreal x) const;        // the half-hour under x
@@ -522,6 +529,10 @@ private:
     bool hasRover_;
     Rover rover_;
     bool onRover_;          // the runner is riding it
+    bool hasRoverKey_;      // the key from a logger: the next ride is a drive
+    bool driving_;          // the runner is driving it
+    bool roverAway_;        // driven and left: it makes its own slow way
+    qreal roverVel_;
     QList<QPointF> stars_;      // the night sky, in screen fractions
     QList<int> gapEnds_;        // first column after each pit, in order
     QList<int> clusters_;       // where a clustered rhythm puts its hazards
