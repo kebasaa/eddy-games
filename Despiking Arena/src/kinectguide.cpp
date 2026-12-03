@@ -49,6 +49,9 @@ const qreal FIRST_CALL_S = 2.0;     // the first call, after the start of a take
 const qreal AFTER_LAST_CALL_S = 2.0;
 const qreal WELL_DONE_S = 2.0;
 const qreal CUE_SHOWN_S = 1.0;
+// a take starts only with the player this far from the Kinect
+const qreal NEAREST_M = 2.0;
+const qreal FARTHEST_M = 3.2;
 
 // both games' sounds: each plays only the one it has
 const QStringList TICK { QStringLiteral("countdown"), QStringLiteral("coin") };
@@ -164,6 +167,12 @@ bool KinectGuide::inView() const
     const qreal now = clock_.elapsed() / 1000.0;
     if (now - skeletonAt_ > 0.5)
         return false;
+    if (phase_ == Phase::Waiting || phase_ == Phase::Countdown)
+    {
+        const qreal away = skeleton_.at(KinectSkeleton::HipCentre).z();
+        if (!skeleton_.has(KinectSkeleton::HipCentre) || away < NEAREST_M || away > FARTHEST_M)
+            return false;
+    }
     if (step_ >= steps_.size() || !steps_.at(step_).feet)
         return true;
     return skeleton_.has(KinectSkeleton::FootLeft) && skeleton_.has(KinectSkeleton::FootRight);
@@ -417,6 +426,16 @@ void KinectGuide::paintEvent(QPaintEvent *event)
             small = !message_.isEmpty() ? message_
                     : step.feet ? tr("Stand 2–3 m from the Kinect, with your whole body, feet included, in view.")
                                 : tr("Stand 2–3 m from the Kinect, facing the screen.");
+            if (now - skeletonAt_ < 0.5 && skeleton_.has(KinectSkeleton::HipCentre))
+            {
+                const qreal away = skeleton_.at(KinectSkeleton::HipCentre).z();
+                if (away < NEAREST_M)
+                    small = tr("You're %1 m away: step back about %2 m.").arg(away, 0, 'f', 1)
+                                .arg(2.5 - away, 0, 'f', 1);
+                else if (away > FARTHEST_M)
+                    small = tr("You're %1 m away: come about %2 m closer.").arg(away, 0, 'f', 1)
+                                .arg(away - 2.5, 0, 'f', 1);
+            }
             bigColour = DIM;
             break;
         case Phase::Countdown:
@@ -489,9 +508,15 @@ void KinectGuide::paintFigure(QPainter &p, const QRectF &box) const
     switch (sensor_->state())
     {
         case KinectSensor::State::Tracking:
-            status = fresh ? tr("I can see you") : tr("Looking for you…");
-            statusColour = fresh ? GOOD : DIM;
+        {
+            const qreal away = skeleton_.at(KinectSkeleton::HipCentre).z();
+            const bool right = away >= NEAREST_M && away <= FARTHEST_M;
+            status = !fresh ? tr("Looking for you…")
+                     : tr("I can see you, %1 m away%2").arg(away, 0, 'f', 1)
+                           .arg(right ? QString() : tr(" (2–3 m works best)"));
+            statusColour = !fresh ? DIM : right ? GOOD : AMBER;
             break;
+        }
         case KinectSensor::State::NoPlayer:
             status = tr("Nobody in view");
             break;

@@ -70,6 +70,10 @@ const qreal THROW_GAP_S = 0.4;
 
 const qreal HOLD_S = 1.0;
 
+// without the hips or knees this long, the player has gone; shorter gaps
+// are the tracker's, and the frame is passed over
+const qreal GONE_S = 0.5;
+
 } // namespace
 
 KinectBody::KinectBody() :
@@ -131,9 +135,11 @@ void KinectBody::update(const KinectSkeleton &s)
 
     if (!s.has(J::HipCentre) || !s.has(J::KneeLeft) || !s.has(J::KneeRight))
     {
-        lost();
+        if (s.time - lastComplete_ > GONE_S)
+            lost();
         return;
     }
+    lastComplete_ = s.time;
     legsInView_ = s.has(J::AnkleLeft) && s.has(J::AnkleRight);
 
     const qreal now = s.time;

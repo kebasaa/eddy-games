@@ -1206,7 +1206,17 @@ void DespikingArenaWindow::updateKinectStatus()
                 text = tr("Kinect: stand in front of the sensor");
                 break;
             case KinectSensor::State::Tracking:
-                if (atIntro() && playerName().isEmpty())
+                if (const auto away = kinect_->distance(); away && *away < KinectSensor::NEAREST)
+                {
+                    text = tr("Kinect: step back, you're %1 m away; 2 to 3 m works best")
+                               .arg(*away, 0, 'f', 1);
+                }
+                else if (away && *away > KinectSensor::FARTHEST)
+                {
+                    text = tr("Kinect: come closer, you're %1 m away; 2 to 3 m works best")
+                               .arg(*away, 0, 'f', 1);
+                }
+                else if (atIntro() && playerName().isEmpty())
                 {
                     text = tr("Kinect: type your name first, then raise both hands");
                 }

@@ -68,6 +68,11 @@ public:
     QString detail() const { return detail_; }
     /// the motor's tilt in degrees, when known (libfreenect only)
     std::optional<qreal> tilt() const;
+    /// how far the player's hips are from the Kinect, in metres, while tracking
+    std::optional<qreal> distance() const;
+    /// the Kinect tracks best from here to here, in metres
+    static constexpr qreal NEAREST = 1.9;
+    static constexpr qreal FARTHEST = 3.4;
     void setFraming(Framing framing);
 
     /// --kinect-check [SECONDS] and --kinect-record FILE [SECONDS] on the
@@ -89,6 +94,7 @@ private:
     void poll();
     void setState(State state, const QString& detail = QString());
     void deliver(KinectSkeleton skeleton, int generation);
+    void pass(const KinectSkeleton& skeleton);
     void report(State state, const QString& detail, int generation);
 
     QLibrary library_;
@@ -101,6 +107,8 @@ private:
     QString detail_;
     Framing framing_ = Framing::WholeBody;
     int generation_ = 0;    // a start; what arrives from an earlier one is dropped
+    KinectSkeletonFilter filter_;
+    std::optional<qreal> distance_;
     bool open_;
     qreal retryAt_;     // seconds on clock_ for the next attempt to open
     qreal lastFrame_;   // seconds on clock_ of the last skeleton frame

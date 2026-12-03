@@ -99,6 +99,7 @@ private:
     qreal previousHipY_;
 
     bool legsInView_;
+    qreal lastComplete_ = -1e9;     // the last frame with the hips and knees
     bool kneeLeftUp_;
     bool kneeRightUp_;
     qreal lastStepLeft_;

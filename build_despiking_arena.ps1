@@ -489,12 +489,29 @@ try {
             $kept[$name] = [System.IO.File]::ReadAllBytes($file)
         }
     }
+    # and the Kinect recordings made with --kinect-guide: copied aside first,
+    # so they survive even a build that fails halfway
+    $recordings = Join-Path $PortableDir 'kinect-recordings'
+    $recordingsAside = Join-Path $BuildRoot "$PortableFolderName-kinect-recordings"
+    $hasRecordings = Test-Path -LiteralPath $recordings -PathType Container
+    if ($hasRecordings) {
+        if (Test-Path -LiteralPath $recordingsAside) {
+            Remove-Item -LiteralPath $recordingsAside -Recurse -Force
+        }
+        New-Item -ItemType Directory -Force -Path $BuildRoot | Out-Null
+        Copy-Item -LiteralPath $recordings -Destination $recordingsAside -Recurse -Force
+    }
     if (Test-Path -LiteralPath $PortableDir) {
         Remove-Item -LiteralPath $PortableDir -Recurse -Force
     }
     New-Item -ItemType Directory -Force -Path $PortableDir | Out-Null
     foreach ($name in $kept.Keys) {
         [System.IO.File]::WriteAllBytes((Join-Path $PortableDir $name), $kept[$name])
+    }
+    if ($hasRecordings) {
+        Copy-Item -LiteralPath $recordingsAside -Destination $recordings -Recurse -Force
+        Remove-Item -LiteralPath $recordingsAside -Recurse -Force
+        Write-Host "Kept the Kinect recordings in $recordings"
     }
 
     $portableExe = Join-Path $PortableDir $ExeName

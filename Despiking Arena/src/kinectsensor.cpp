@@ -555,6 +555,11 @@ void KinectSensor::stop()
     setState(State::Off);
 }
 
+std::optional<qreal> KinectSensor::distance() const
+{
+    return state_ == State::Tracking ? distance_ : std::nullopt;
+}
+
 std::optional<qreal> KinectSensor::tilt() const
 {
     const double degrees = freenect_->tilt.load();
@@ -678,8 +683,21 @@ void KinectSensor::poll()
         skeleton.tracked[j] = data.eSkeletonPositionTrackingState[j]
                               != NUI_SKELETON_POSITION_NOT_TRACKED;
     }
+    pass(skeleton);
+}
+
+// every skeleton, either way, through the glitch filter to the game
+void KinectSensor::pass(const KinectSkeleton &skeleton)
+{
+    if (state_ != State::Tracking)
+        filter_.reset();
     setState(State::Tracking);
-    emit this->skeleton(skeleton);
+    const std::optional<KinectSkeleton> kept = filter_.filter(skeleton);
+    if (!kept)
+        return;
+    if (kept->has(KinectSkeleton::HipCentre))
+        distance_ = kept->at(KinectSkeleton::HipCentre).z();
+    emit this->skeleton(*kept);
 }
 
 void KinectSensor::setState(State state, const QString& detail)
@@ -703,8 +721,7 @@ void KinectSensor::deliver(KinectSkeleton skeleton, int generation)
     if (generation != generation_ || state_ == State::Off)
         return;
     skeleton.time = clock_.elapsed() / 1000.0;
-    setState(State::Tracking);
-    emit this->skeleton(skeleton);
+    pass(skeleton);
 }
 
 //> --kinect-check and --kinect-record: the sensor alone, without a window.

@@ -49,6 +49,7 @@ struct Player
         const float upper = lift;
         const float legs = squat ? 0.0f : lift;
         s.joints[J::HipCentre] = { x, upper, 2.5f };
+        s.joints[J::Spine] = { x, 0.25f + upper, 2.5f };
         s.joints[J::ShoulderCentre] = { x, 0.5f + upper, 2.5f };
         s.joints[J::Head] = { x, 0.75f + upper, 2.5f };
         s.joints[J::ShoulderLeft] = { x - 0.18f, 0.5f + upper, 2.5f };
@@ -118,6 +119,11 @@ private slots:
     void overarmThrowFires();
     void armSwingDoesNotFire();
     void holdNeedsHandsDownBetween();
+    void aMomentWithoutKneesKeepsTheBaseline();
+    void filterHoldsAJointThatJumps();
+    void filterTakesAJointThatStays();
+    void filterDropsASquashedTorso();
+    void filterLetsRunningAndThrowingThrough();
 };
 
 void TestKinectBody::calibratesWhenStill()
@@ -278,6 +284,139 @@ void TestKinectBody::holdNeedsHandsDownBetween()
     player.rightHand = { 0.25f, 1.0f, 2.5f };
     hold(body, player, 40);
     QCOMPARE(count(body.takeEvents(), Event::Hold), 1);
+}
+
+// the tracker drops a knee for a frame or two: the player is still there
+void TestKinectBody::aMomentWithoutKneesKeepsTheBaseline()
+{
+    KinectBody body;
+    Player player;
+    calibrated(body, player);
+
+    auto withoutKnee = [&](int frames)
+    {
+        for (int i = 0; i < frames; ++i)
+        {
+            player.time += FRAME_S;
+            KinectSkeleton s = player.frame();
+            s.tracked[J::KneeLeft] = false;
+            body.update(s);
+        }
+    };
+    withoutKnee(3);
+    step(body, player);
+    QVERIFY(body.calibrated());
+
+    // gone for longer: a new baseline is needed
+    withoutKnee(20);
+    step(body, player);
+    QVERIFY(!body.calibrated());
+}
+
+// a hand that leaps a metre in one frame is held where it was
+void TestKinectBody::filterHoldsAJointThatJumps()
+{
+    KinectSkeletonFilter filter;
+    Player player;
+    for (int i = 0; i < 30; ++i)
+    {
+        player.time += FRAME_S;
+        QVERIFY(filter.filter(player.frame()));
+    }
+    const QVector3D before = player.frame().at(J::HandRight);
+    player.time += FRAME_S;
+    KinectSkeleton glitch = player.frame();
+    glitch.joints[J::HandRight] += QVector3D(1.0f, 0.0f, 0.0f);
+    const auto kept = filter.filter(glitch);
+    QVERIFY(kept);
+    QVERIFY((kept->at(J::HandRight) - before).length() < 1e-4f);
+    QVERIFY(kept->has(J::HandRight));
+    QCOMPARE(kept->at(J::Head), glitch.at(J::Head));
+    QVERIFY(filter.heldJoints() >= 1);
+}
+
+// but one that stays where it went is taken after a moment
+void TestKinectBody::filterTakesAJointThatStays()
+{
+    KinectSkeletonFilter filter;
+    Player player;
+    for (int i = 0; i < 30; ++i)
+    {
+        player.time += FRAME_S;
+        filter.filter(player.frame());
+    }
+    player.rightHand += QVector3D(0.0f, 0.0f, -0.6f);
+    KinectSkeleton last;
+    for (int i = 0; i < 15; ++i)
+    {
+        player.time += FRAME_S;
+        last = *filter.filter(player.frame());
+    }
+    QVERIFY((last.at(J::HandRight) - player.frame().at(J::HandRight)).length() < 1e-4f);
+}
+
+// a body squashed to half its height is no skeleton
+void TestKinectBody::filterDropsASquashedTorso()
+{
+    KinectSkeletonFilter filter;
+    Player player;
+    for (int i = 0; i < 30; ++i)
+    {
+        player.time += FRAME_S;
+        filter.filter(player.frame());
+    }
+    player.time += FRAME_S;
+    KinectSkeleton squashed = player.frame();
+    squashed.joints[J::Spine] = squashed.at(J::HipCentre) + QVector3D(0.0f, 0.08f, 0.0f);
+    squashed.joints[J::ShoulderCentre] = squashed.at(J::HipCentre) + QVector3D(0.0f, 0.16f, 0.0f);
+    QVERIFY(!filter.filter(squashed));
+    QCOMPARE(filter.droppedFrames(), 1);
+}
+
+// real movement, even quick, goes through the filter unharmed
+void TestKinectBody::filterLetsRunningAndThrowingThrough()
+{
+    KinectSkeletonFilter filter;
+    KinectBody body;
+    Player player;
+    auto feed = [&](int frames)
+    {
+        for (int i = 0; i < frames; ++i)
+        {
+            player.time += FRAME_S;
+            if (const auto kept = filter.filter(player.frame()))
+                body.update(*kept);
+        }
+    };
+    feed(40);
+    QVERIFY(body.calibrated());
+
+    for (int i = 0; i < 4; ++i)
+    {
+        for (float* knee : { &player.kneeLeft, &player.kneeRight })
+        {
+            *knee = 0.15f;
+            feed(4);
+            *knee = 0.0f;
+            feed(4);
+        }
+    }
+    QVERIFY(body.controls().right);
+
+    // an overarm throw at 6 m/s
+    player.kneeLeft = player.kneeRight = 0.0f;
+    feed(30);
+    body.takeEvents();
+    player.rightHand = { 0.25f, 0.7f, 2.5f };
+    feed(5);
+    for (int i = 0; i < 4; ++i)
+    {
+        player.rightHand.setZ(player.rightHand.z() - 0.2f);
+        feed(1);
+    }
+    feed(5);
+    QCOMPARE(count(body.takeEvents(), Event::Fire), 1);
+    QCOMPARE(filter.droppedFrames(), 0);
 }
 
 QTEST_APPLESS_MAIN(TestKinectBody)

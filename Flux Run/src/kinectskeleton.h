@@ -25,6 +25,7 @@
 #include <QtGlobal>
 
 #include <array>
+#include <optional>
 
 /// One frame of one tracked player, in the Kinect's skeleton space: metres,
 /// the sensor at the origin, y up, z away from the sensor, and x towards
@@ -73,6 +74,48 @@ private:
     qreal since_;
     qreal progress_;
     bool armed_;
+};
+
+/// Keeps the tracker's glitches out of the games. A joint that jumps further
+/// than a body can move in one frame, or the end of a limb that suddenly
+/// grows or shrinks, is held where it last was for that frame; a frame whose
+/// torso is badly squashed or stretched is dropped altogether. Real movement
+/// passes: a joint that stays where it jumped to, or a limb that keeps its
+/// new length, is taken after a moment, and the limb lengths are learnt as
+/// the player plays.
+class KinectSkeletonFilter
+{
+public:
+    KinectSkeletonFilter();
+
+    /// the frame as it may be used, or nothing when it is no skeleton at all
+    std::optional<KinectSkeleton> filter(const KinectSkeleton& skeleton);
+    /// a new player, or the same after a while away: learn afresh
+    void reset();
+
+    /// how many frames were dropped, and joints held, since the reset
+    int droppedFrames() const { return dropped_; }
+    int heldJoints() const { return held_; }
+
+private:
+    struct Joint
+    {
+        bool known = false;
+        QVector3D at;           // where it was last taken
+        qreal time = 0.0;
+        qreal rejectedSince = -1.0;
+    };
+    struct Bone
+    {
+        int samples = 0;
+        qreal length = 0.0;     // learnt
+        qreal rejectedSince = -1.0;
+    };
+
+    std::array<Joint, KinectSkeleton::JointCount> joints_;
+    std::array<Bone, KinectSkeleton::JointCount> bones_;   // by the far joint
+    int dropped_;
+    int held_;
 };
 
 #endif // KINECTSKELETON_H
