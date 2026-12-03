@@ -40,6 +40,8 @@ qt_add_executable(DespikingArena WIN32
     src/tilt.h
     src/kinectaim.cpp
     src/kinectaim.h
+    src/kinectguide.cpp
+    src/kinectguide.h
     src/kinectsensor.cpp
     src/kinectsensor.h
     src/kinectskeleton.cpp

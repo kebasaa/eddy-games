@@ -52,7 +52,13 @@ Setting up a computer, once:
 2. Run `freenect-driver-install.exe` from the portable folder, as administrator. It gives the Kinect's camera, microphones and motor Windows' own WinUSB driver.
 3. Run `freenect-driver-install.exe --fetch-nui-models`. It downloads Microsoft's Kinect Runtime installer and takes out only the body model the skeleton tracker needs (`DATABASE.WSDF`). Microsoft's licence terms for the Runtime apply to it, so it doesn't ship with the games.
 
-Then check it: `FluxRun.exe --kinect-check` (or `DespikingArena.exe --kinect-check`) tracks whoever stands in front of the Kinect for 20 seconds, printing every second where their head, hands, hips and feet are and whether the feet are in view, without opening a window. `--kinect-check 60` runs longer, and `--kinect-record moves.csv` also writes every skeleton to a file, to tune the gestures on.
+Then check it: `FluxRun.exe --kinect-check` (or `DespikingArena.exe --kinect-check`) tracks whoever stands in front of the Kinect for 20 seconds, printing every second where their head, hands, hips and feet are and whether the feet are in view, without opening a window. `--kinect-check 60` runs longer, and `--kinect-record moves.csv` also writes every skeleton to a file. In PowerShell, start a quoted path with `&`, and add `| Out-Host` to see the output:
+
+```powershell
+& ".\FluxRun-portable\FluxRun.exe" --kinect-check | Out-Host
+```
+
+**Recording movements to tune the gestures.** `FluxRun.exe --kinect-guide` (or `DespikingArena.exe --kinect-guide`) opens a full-screen guide, readable from a few metres, that takes you through each movement the games use: standing still, running on the spot (also to the left), jumping, squatting, throwing, both hands up (held, and quickly), pointing and flicking. For each one it waits until it sees you (with your feet, where they matter), counts down, and calls each repetition ("JUMP!") with a sound; a stick figure shows what the Kinect sees, and a take starts again if it loses you. S skips a movement and Esc stops. Each take goes to its own CSV file, with the moment of each call, in a new folder in `kinect-recordings\` beside the exe (or the folder given after `--kinect-guide`).
 
 While you play, the tilt motor keeps you in view: your whole body in Flux Run, which needs your feet, and your head, arms and hands in Despiking Arena.
 

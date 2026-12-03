@@ -39,6 +39,8 @@ qt_add_executable(FluxRun WIN32
     src/eastereggwidgets.h
     src/kinectbody.cpp
     src/kinectbody.h
+    src/kinectguide.cpp
+    src/kinectguide.h
     src/kinectsensor.cpp
     src/kinectsensor.h
     src/kinectskeleton.cpp

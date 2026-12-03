@@ -30,6 +30,7 @@
 
 #include "fluxrunwindow.h"
 #include "gameaudio.h"
+#include "kinectguide.h"
 #include "kinectsensor.h"
 #include "settingsdialog.h"
 
@@ -96,6 +97,13 @@ int main(int argc, char *argv[])
     // alone, printing what it sees, and quit
     if (const auto code = KinectSensor::commandLine(QCoreApplication::arguments(),
                                                     KinectSensor::Framing::WholeBody))
+    {
+        audio.shutdown();
+        return *code;
+    }
+    // --kinect-guide [FOLDER]: a guided recording of every movement the
+    // games use, one take at a time, to tune the gestures on
+    if (const auto code = KinectGuide::commandLine(QCoreApplication::arguments()))
     {
         audio.shutdown();
         return *code;
