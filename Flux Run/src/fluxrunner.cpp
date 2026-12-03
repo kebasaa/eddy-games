@@ -8898,8 +8898,9 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     if (!KinectSensor::runtimeAvailable())
     {
         kinectButton_->setEnabled(false);
-        kinectButton_->setToolTip(tr("Install the Kinect for Windows Runtime 1.8 to play with "
-                                     "the original Kinect"));
+        kinectButton_->setToolTip(tr("To play with the original Kinect, put libfreenect beside "
+                                     "the game (see the README), or install the Kinect for "
+                                     "Windows Runtime 1.8"));
     }
     connect(kinectButton_, &QPushButton::toggled, this, &FluxRunnerPanel::setKinectMode);
     auto modeLabel = makeText(tr("Controls:"));
@@ -9231,9 +9232,16 @@ void FluxRunnerPanel::setKinectMode(bool on)
     body_.lost();
     body_.resetHold();
     if (on)
+    {
+        // the motor keeps the whole player in view for running and
+        // jumping, or the upper body and hands for aiming
+        kinect_->setFraming(KinectSensor::Framing::WholeBody);
         kinect_->start();
+    }
     else
+    {
         kinect_->stop();
+    }
     updateKinectStatus();
 }
 
@@ -9324,10 +9332,12 @@ void FluxRunnerPanel::updateKinectStatus()
             case KinectSensor::State::Off:
                 break;
             case KinectSensor::State::Unavailable:
-                text = tr("Kinect: the Kinect for Windows Runtime 1.8 is not installed");
+                text = tr("Kinect: neither libfreenect nor the Kinect for Windows Runtime was found");
                 break;
+            case KinectSensor::State::NoModel:
             case KinectSensor::State::NoSensor:
-                text = tr("Kinect: looking for the sensor…");
+                text = tr("Kinect: %1").arg(kinect_->detail().isEmpty() ? tr("looking for the sensor…")
+                                                                        : kinect_->detail());
                 break;
             case KinectSensor::State::NoPlayer:
                 text = tr("Kinect: stand in front of the sensor, with your feet in view");

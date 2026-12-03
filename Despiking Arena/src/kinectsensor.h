@@ -24,34 +24,56 @@
 #include <QElapsedTimer>
 #include <QLibrary>
 #include <QObject>
+#include <QStringList>
+
+#include <optional>
 
 #include "kinectskeleton.h"
 
 class QTimer;
 
-/// The original Kinect (Xbox 360 sensor, or Kinect for Windows v1) through
-/// the Kinect for Windows Runtime 1.8. Kinect10.dll is loaded when the
-/// sensor is started, not linked, so the game builds with any compiler and
-/// runs without the runtime; the Kinect is then simply unavailable.
+/// The original Kinect (Xbox 360 sensor, or Kinect for Windows v1), by
+/// either of two ways, both loaded when the sensor is started rather than
+/// linked, so the game builds with any compiler and runs without them:
 ///
-/// While started, it polls the skeleton stream about 30 times a second and
-/// reports the player nearest the sensor. A sensor that is missing or
+/// - libfreenect with its skeleton tracker (freenect.dll, freenect_nui.dll
+///   and libusb-1.0.dll beside the exe, the WinUSB driver from
+///   freenect-driver-install, and Microsoft's body model fetched by it);
+/// - or else the Kinect for Windows Runtime 1.8 (Kinect10.dll).
+///
+/// Either way it reports the player nearest the sensor about 30 times a
+/// second, in the SDK's skeleton space. A sensor that is missing or
 /// unplugged is looked for again every few seconds.
 class KinectSensor : public QObject
 {
     Q_OBJECT
 public:
-    enum class State { Off, Unavailable, NoSensor, NoPlayer, Tracking };
+    enum class State { Off, Unavailable, NoModel, NoSensor, NoPlayer, Tracking };
+    /// which way the sensor is read
+    enum class Backend { None, Freenect, Runtime };
+    /// what the tilt motor keeps in view (libfreenect only)
+    enum class Framing { WholeBody, UpperBody };
 
     explicit KinectSensor(QObject* parent = nullptr);
     ~KinectSensor() override;
 
-    /// the runtime is installed, whether or not a sensor is plugged in
+    /// libfreenect or the runtime is there, whether or not a sensor is plugged in
     static bool runtimeAvailable();
 
     void start();
     void stop();
     State state() const { return state_; }
+    Backend backend() const { return backend_; }
+    /// what is wrong, in a few words, when not tracking; may be empty
+    QString detail() const { return detail_; }
+    /// the motor's tilt in degrees, when known (libfreenect only)
+    std::optional<qreal> tilt() const;
+    void setFraming(Framing framing);
+
+    /// --kinect-check [SECONDS] and --kinect-record FILE [SECONDS] on the
+    /// command line: track for a while, print what is seen (and write every
+    /// skeleton to FILE), and give the exit code; nothing when neither is given
+    static std::optional<int> commandLine(const QStringList& arguments, Framing framing);
 
 signals:
     void stateChanged(KinectSensor::State state);
@@ -59,18 +81,26 @@ signals:
 
 private:
     struct Api;
+    class Freenect;
 
     bool load();
     bool open();
     void close();
     void poll();
-    void setState(State state);
+    void setState(State state, const QString& detail = QString());
+    void deliver(KinectSkeleton skeleton, int generation);
+    void report(State state, const QString& detail, int generation);
 
     QLibrary library_;
     Api* api_;
+    Freenect* freenect_;
     QTimer* timer_;
     QElapsedTimer clock_;
     State state_;
+    Backend backend_ = Backend::None;
+    QString detail_;
+    Framing framing_ = Framing::WholeBody;
+    int generation_ = 0;    // a start; what arrives from an earlier one is dropped
     bool open_;
     qreal retryAt_;     // seconds on clock_ for the next attempt to open
     qreal lastFrame_;   // seconds on clock_ of the last skeleton frame

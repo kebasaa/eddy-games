@@ -30,6 +30,7 @@
 
 #include "fluxrunwindow.h"
 #include "gameaudio.h"
+#include "kinectsensor.h"
 #include "settingsdialog.h"
 
 namespace {
@@ -89,6 +90,15 @@ int main(int argc, char *argv[])
         std::fflush(stdout);
         audio.shutdown();
         return problems.isEmpty() ? 0 : 1;
+    }
+
+    // --kinect-check [SECONDS], --kinect-record FILE [SECONDS]: the Kinect
+    // alone, printing what it sees, and quit
+    if (const auto code = KinectSensor::commandLine(QCoreApplication::arguments(),
+                                                    KinectSensor::Framing::WholeBody))
+    {
+        audio.shutdown();
+        return *code;
     }
 
     // the volumes and the data file chosen last time

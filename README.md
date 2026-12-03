@@ -45,9 +45,16 @@ Both games can also be played with the original Kinect (the Xbox 360 sensor from
 
 **Menus, in both games:** hold both hands above your head for a second to start a round, go to the next level or play again.
 
-What you need:
-- An Xbox 360 Kinect needs its **USB/power adapter**. A USB 2.0 port is the safest choice; some USB 3 controllers don't work with it.
-- The **Kinect for Windows Runtime 1.8** (free, from Microsoft). The games load its `Kinect10.dll` at runtime, so building them doesn't need it. Without it, the Kinect option is greyed out.
+The games read the Kinect through [libfreenect](https://github.com/OpenKinect/libfreenect) with its skeleton tracker, which needs no driver from Microsoft. Its DLLs (`freenect.dll`, `freenect_nui.dll` and `libusb-1.0.dll`) and its driver installer ship in each portable folder. Without them, the games fall back to Microsoft's Kinect for Windows Runtime 1.8, if it is installed; with neither, the Kinect option is greyed out.
+
+Setting up a computer, once:
+1. Plug the Kinect into its **USB/power adapter**, the adapter into the mains, and the Kinect into a USB port directly on the computer. Some USB 3 controllers handle the Kinect badly; if it misbehaves, try a port on another controller.
+2. Run `freenect-driver-install.exe` from the portable folder, as administrator. It gives the Kinect's camera, microphones and motor Windows' own WinUSB driver.
+3. Run `freenect-driver-install.exe --fetch-nui-models`. It downloads Microsoft's Kinect Runtime installer and takes out only the body model the skeleton tracker needs (`DATABASE.WSDF`). Microsoft's licence terms for the Runtime apply to it, so it doesn't ship with the games.
+
+Then check it: `FluxRun.exe --kinect-check` (or `DespikingArena.exe --kinect-check`) tracks whoever stands in front of the Kinect for 20 seconds, printing every second where their head, hands, hips and feet are and whether the feet are in view, without opening a window. `--kinect-check 60` runs longer, and `--kinect-record moves.csv` also writes every skeleton to a file, to tune the gestures on.
+
+While you play, the tilt motor keeps you in view: your whole body in Flux Run, which needs your feet, and your head, arms and hands in Despiking Arena.
 
 ## Building (Windows)
 
@@ -61,6 +68,8 @@ You need a Qt 6 MinGW kit with its MinGW toolchain (from the Qt online installer
 Each script builds its game with CMake and assembles a portable folder, `FluxRun-portable\` or `DespikingArena-portable\`. It holds the exe, the Qt runtime that `windeployqt` deploys, the `assets\` folder (music and sound effects) and the licences. Copy that folder anywhere and run the exe. The build and portable folders are ignored by git.
 
 The scripts look for Qt under `C:\Qt` and then `%USERPROFILE%\Qt`. Pass `-QtBin "C:\Qt\6.11.1\mingw_64\bin"` and `-GuiMinGwBin "C:\Qt\Tools\mingw1310_64\bin"` to choose a kit. They also accept `-Configuration Debug`, `-PortableDir`, `-BuildRoot`, `-CMake`, `-KeepBuildArtifacts` and `-SkipBuild`.
+
+For the Kinect, the scripts copy libfreenect's DLLs and driver installer from a libfreenect checkout with a Windows build, by default `..\libfreenect` beside this repository; pass `-Libfreenect` to point elsewhere. Only libfreenect's headers are part of this repository (each game's `third_party\libfreenect\`); without the checkout, the portable folder plays with the Kinect only through Microsoft's runtime. A rebuild keeps the portable folder's `scores.json` and `settings.ini`, and stops if the game is running from it.
 
 `FluxRun.exe --audio-check` (or `DespikingArena.exe --audio-check`) loads every sound and reports what failed, without opening a window.
 
@@ -81,4 +90,4 @@ To run them, configure a game with `-DBUILD_TESTING=ON`, build it, and run `ctes
 
 ## Licence
 
-Both games, including their images and sound effects, are licensed under the GNU General Public License, version 3 (`LICENSE`, and a copy in each game folder). The exceptions are the music, whose tracks in `assets\` are copyright Suno AI, and Flux Run's picture of Globi (`assets\globi.png`), a character of Globi Verlag; neither is covered by the GPL (see `assets\NOTICE.txt`). The portable folders ship the GPL with the miniaudio and Qt licences.
+Both games, including their images and sound effects, are licensed under the GNU General Public License, version 3 (`LICENSE`, and a copy in each game folder). The exceptions are the music, whose tracks in `assets\` are copyright Suno AI, and Flux Run's picture of Globi (`assets\globi.png`), a character of Globi Verlag; neither is covered by the GPL (see `assets\NOTICE.txt`). The portable folders ship the GPL with the licences of what comes with it: miniaudio, Qt, libfreenect (Apache 2.0; its headers are in each game's `third_party\libfreenect\`) and libusb 1.0.30 (LGPL 2.1, a separate DLL; its source is at https://github.com/libusb/libusb/releases/tag/v1.0.30).

@@ -60,6 +60,29 @@ add_custom_command(TARGET DespikingArena POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:DespikingArena>/assets")
 
+# the Kinect through libfreenect: only its headers are compiled in
+# (third_party/libfreenect, Apache 2.0); its DLLs are loaded at run time,
+# from beside the exe. Given a libfreenect checkout with a Windows build,
+# they are copied there after each build, so the game runs with the Kinect.
+target_include_directories(DespikingArena PRIVATE third_party/libfreenect)
+set(LIBFREENECT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../libfreenect" CACHE PATH
+    "a libfreenect checkout with a Windows build, whose DLLs go beside the exe")
+set(LIBFREENECT_BUILD_DIRS
+    "${LIBFREENECT_ROOT}/build-release/lib/Release"
+    "${LIBFREENECT_ROOT}/build-release/bin/Release"
+    "${LIBFREENECT_ROOT}/_deps/libusb/build/v145/x64/Release/dll")
+find_file(FREENECT_DLL freenect.dll PATHS ${LIBFREENECT_BUILD_DIRS} NO_DEFAULT_PATH)
+find_file(FREENECT_NUI_DLL freenect_nui.dll PATHS ${LIBFREENECT_BUILD_DIRS} NO_DEFAULT_PATH)
+find_file(LIBUSB_DLL libusb-1.0.dll PATHS ${LIBFREENECT_BUILD_DIRS} NO_DEFAULT_PATH)
+if(FREENECT_DLL AND FREENECT_NUI_DLL AND LIBUSB_DLL)
+    add_custom_command(TARGET DespikingArena POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${FREENECT_DLL}" "${FREENECT_NUI_DLL}" "${LIBUSB_DLL}" "$<TARGET_FILE_DIR:DespikingArena>")
+else()
+    message(STATUS "libfreenect's DLLs were not found under ${LIBFREENECT_ROOT}: "
+                   "the Kinect works only through the Kinect for Windows Runtime")
+endif()
+
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(DespikingArena PRIVATE -Wall -Wextra)
 endif()
