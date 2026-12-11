@@ -27,15 +27,18 @@
 
 #include <memory>
 
+class QTimer;
+
 /// The game's sound, through miniaudio: one music track from assets/, and
-/// short effects from assets/sfx/<name>.wav that may overlap. Without an
-/// audio device, or before init(), every call quietly does nothing.
+/// short effects from assets/sfx/<name>.wav that may overlap. Before init()
+/// every call quietly does nothing; without a sound output too, but then one
+/// is looked for every second, and the music carries on once there is one.
 class GameAudio
 {
 public:
     static GameAudio& instance();
 
-    /// opens the audio device and finds the files under assetsDir
+    /// finds the files under assetsDir and opens the sound output; whether it could
     bool init(const QString& assetsDir);
     void shutdown();
     bool available() const;
@@ -46,6 +49,7 @@ public:
     void resumeMusic();
     /// fades out, and starts from the beginning next time
     void stopMusic();
+    bool musicPlaying() const;
 
     /// an effect; pitch 1 is as recorded
     void play(const QString& name, float pitch = 1.0f);
@@ -70,12 +74,21 @@ private:
 
     struct Engine;
     struct Effect;
+    enum class Music { Off, On, Paused };
     Effect* effect(const QString& name);
+    bool open();
+    void close();
+    void lookAfter();
+    void playMusic(quint64 frame);
 
-    std::unique_ptr<Engine> engine_;
+    std::unique_ptr<Engine> engine_;    // null without a sound output
+    std::unique_ptr<QTimer> watch_;
     QString assetsDir_;
     QString musicFile_;
     QHash<QString, Effect*> effects_;
+    QStringList loops_;                 // the effects looping
+    Music music_ = Music::Off;
+    quint64 musicFrame_ = 0;            // where to carry on in a new output
     float musicVolume_;
     float effectsVolume_;
     bool muted_;

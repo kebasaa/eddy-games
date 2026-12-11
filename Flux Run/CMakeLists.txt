@@ -104,6 +104,13 @@ if(BUILD_TESTING)
     target_link_libraries(tst_scoreboard PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME tst_scoreboard COMMAND tst_scoreboard)
 
+    qt_add_executable(tst_gameaudio tests/tst_gameaudio.cpp src/gameaudio.cpp src/miniaudio_impl.c)
+    target_include_directories(tst_gameaudio PRIVATE src third_party/miniaudio)
+    target_compile_definitions(tst_gameaudio PRIVATE MA_NO_ENCODING MA_NO_FLAC
+        ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
+    target_link_libraries(tst_gameaudio PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME tst_gameaudio COMMAND tst_gameaudio)
+
     qt_add_executable(tst_rawdata tests/tst_rawdata.cpp src/rawdata.cpp)
     target_include_directories(tst_rawdata PRIVATE src)
     target_link_libraries(tst_rawdata PRIVATE Qt6::Core Qt6::Test)

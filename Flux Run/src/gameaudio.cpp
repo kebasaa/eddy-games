@@ -22,6 +22,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QTimer>
 
 #include <algorithm>
 #include <array>
@@ -35,6 +36,10 @@ namespace {
 // copies of each effect that can play at once; a fifth shot restarts the oldest
 const int VOICES = 4;
 const ma_uint32 MUSIC_FADE_MS = 600;
+// how often the output is looked after, and for how many looks in a row it
+// may stand still before it is opened anew
+const int WATCH_MS = 1000;
+const int MAX_STALLED = 2;
 
 std::wstring widePath(const QString& path)
 {
@@ -50,6 +55,8 @@ struct GameAudio::Engine
     ma_sound_group effectsGroup;
     ma_sound music;
     bool hasMusic = false;
+    ma_uint64 lastTime = 0;     // the engine's clock at the last look
+    int stalled = 0;            // looks in a row at which it had not moved
 };
 
 struct GameAudio::Effect
@@ -80,29 +87,59 @@ GameAudio::~GameAudio()
 
 bool GameAudio::init(const QString &assetsDir)
 {
-    if (engine_)
-        return true;
+    if (watch_)
+        return available();
     assetsDir_ = assetsDir;
-
-    auto engine = std::make_unique<Engine>();
-    if (ma_engine_init(nullptr, &engine->engine) != MA_SUCCESS)
-        return false;
-    ma_sound_group_init(&engine->engine, 0, nullptr, &engine->musicGroup);
-    ma_sound_group_init(&engine->engine, 0, nullptr, &engine->effectsGroup);
-    engine_ = std::move(engine);
-
     const QStringList tracks = QDir(assetsDir_).entryList({ QStringLiteral("*.mp3") }, QDir::Files,
                                                           QDir::Name);
     if (!tracks.isEmpty())
         musicFile_ = QDir(assetsDir_).filePath(tracks.first());
 
-    setMusicVolume(musicVolume_);
-    setEffectsVolume(effectsVolume_);
-    setMuted(muted_);
-    return true;
+    // an output may be missing now and there later, or go away in mid-game
+    watch_ = std::make_unique<QTimer>();
+    QObject::connect(watch_.get(), &QTimer::timeout, watch_.get(), [this]() { lookAfter(); });
+    watch_->start(WATCH_MS);
+    return open();
 }
 
 void GameAudio::shutdown()
+{
+    watch_.reset();
+    close();
+    music_ = Music::Off;
+    musicFrame_ = 0;
+    loops_.clear();
+}
+
+// opens the sound output, and carries on with what was playing
+bool GameAudio::open()
+{
+    auto engine = std::make_unique<Engine>();
+    if (ma_engine_init(nullptr, &engine->engine) != MA_SUCCESS)
+        return false;
+    // with no real output to be had, miniaudio settles for one that plays to
+    // nobody and calls it a success: that is no output
+    if (ma_engine_get_device(&engine->engine)->pContext->backend == ma_backend_null)
+    {
+        ma_engine_uninit(&engine->engine);
+        return false;
+    }
+    ma_sound_group_init(&engine->engine, 0, nullptr, &engine->musicGroup);
+    ma_sound_group_init(&engine->engine, 0, nullptr, &engine->effectsGroup);
+    engine_ = std::move(engine);
+
+    setMusicVolume(musicVolume_);
+    setEffectsVolume(effectsVolume_);
+    setMuted(muted_);
+    if (music_ == Music::On)
+        playMusic(musicFrame_);
+    const QStringList loops = std::exchange(loops_, {});
+    for (const QString& name : loops)
+        setLoop(name, true);
+    return true;
+}
+
+void GameAudio::close()
 {
     if (!engine_)
         return;
@@ -116,11 +153,37 @@ void GameAudio::shutdown()
     }
     effects_.clear();
     if (engine_->hasMusic)
+    {
+        ma_uint64 frame = 0;
+        if (music_ != Music::Off && ma_sound_get_cursor_in_pcm_frames(&engine_->music, &frame) == MA_SUCCESS)
+            musicFrame_ = frame;
         ma_sound_uninit(&engine_->music);
+    }
     ma_sound_group_uninit(&engine_->effectsGroup);
     ma_sound_group_uninit(&engine_->musicGroup);
     ma_engine_uninit(&engine_->engine);
     engine_.reset();
+}
+
+// no output yet, or one that stands still: a headset unplugged, say
+void GameAudio::lookAfter()
+{
+    if (!engine_)
+    {
+        open();
+        return;
+    }
+    const ma_uint64 time = ma_engine_get_time_in_pcm_frames(&engine_->engine);
+    if (time != engine_->lastTime)
+    {
+        engine_->lastTime = time;
+        engine_->stalled = 0;
+    }
+    else if (++engine_->stalled >= MAX_STALLED)
+    {
+        close();
+        open();
+    }
 }
 
 bool GameAudio::available() const
@@ -129,6 +192,13 @@ bool GameAudio::available() const
 }
 
 void GameAudio::startMusic()
+{
+    music_ = Music::On;
+    musicFrame_ = 0;
+    playMusic(0);
+}
+
+void GameAudio::playMusic(quint64 frame)
 {
     if (!engine_ || musicFile_.isEmpty())
         return;
@@ -145,30 +215,53 @@ void GameAudio::startMusic()
         ma_sound_set_looping(&engine_->music, MA_TRUE);
         engine_->hasMusic = true;
     }
-    ma_sound_seek_to_pcm_frame(&engine_->music, 0);
+    // stopMusic() leaves a stop time behind, which would keep it silent
+    ma_sound_reset_stop_time_and_fade(&engine_->music);
+    ma_sound_seek_to_pcm_frame(&engine_->music, frame);
     ma_sound_set_fade_in_milliseconds(&engine_->music, 0.0f, 1.0f, MUSIC_FADE_MS);
     ma_sound_start(&engine_->music);
 }
 
 void GameAudio::pauseMusic()
 {
+    if (music_ != Music::On)
+        return;
+    music_ = Music::Paused;
     if (engine_ && engine_->hasMusic)
         ma_sound_stop(&engine_->music);
 }
 
 void GameAudio::resumeMusic()
 {
+    if (music_ != Music::Paused)
+        return;
+    music_ = Music::On;
     if (engine_ && engine_->hasMusic)
     {
-        ma_sound_set_fade_in_milliseconds(&engine_->music, -1.0f, 1.0f, 0);
+        ma_sound_reset_stop_time_and_fade(&engine_->music);
         ma_sound_start(&engine_->music);
+    }
+    else
+    {
+        // the output was opened anew during the pause
+        playMusic(musicFrame_);
     }
 }
 
 void GameAudio::stopMusic()
 {
-    if (engine_ && engine_->hasMusic)
+    if (music_ == Music::Off)
+        return;
+    const bool playing = music_ == Music::On;
+    music_ = Music::Off;
+    musicFrame_ = 0;
+    if (playing && engine_ && engine_->hasMusic)
         ma_sound_stop_with_fade_in_milliseconds(&engine_->music, MUSIC_FADE_MS);
+}
+
+bool GameAudio::musicPlaying() const
+{
+    return engine_ && engine_->hasMusic && ma_sound_is_playing(&engine_->music);
 }
 
 GameAudio::Effect* GameAudio::effect(const QString &name)
@@ -233,6 +326,11 @@ void GameAudio::play(const QString &name, float pitch)
 
 void GameAudio::setLoop(const QString &name, bool on)
 {
+    // remembered, for an output opened later
+    if (!on)
+        loops_.removeAll(name);
+    else if (!loops_.contains(name))
+        loops_ << name;
     Effect* e = effect(name);
     if (!e || e->looping == on)
         return;
@@ -276,7 +374,7 @@ QStringList GameAudio::check()
 {
     QStringList problems;
     if (!engine_)
-        return { QStringLiteral("no audio device") };
+        return { QStringLiteral("no sound output") };
     if (musicFile_.isEmpty())
         problems << QStringLiteral("no .mp3 in %1").arg(assetsDir_);
     else
