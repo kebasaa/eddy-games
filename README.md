@@ -15,7 +15,7 @@ The scores live in `scores.json` beside the exe, so they travel with the portabl
 
 ## The Flux Run sites
 
-The levels are played at the eight active [Swiss FluxNet](https://swissfluxnet.ethz.ch/index.php/sites/) sites: Lägeren (CH-LAE), Davos (CH-DAV), Hönggerberg (CH-HON), Alp Weissenstein (CH-AWS), Chamau (CH-CHA), Früebüel (CH-FRU), Oensingen (CH-OE2) and Forel (CH-FOR). At Lägeren and Davos you run through the forest, and now and then at their sub-canopy stations (CH-LAS, CH-DAS) under the trees. Each site has its own country on the horizon and its own danger: cones and beechnuts, rockfall, ice, midges, cows or tractors. From level 7 a winter week under the Hochnebel can turn up at the lowland sites. The ETH main building shows on the horizon about once a level, and in the forest you may meet Globi with his magnifying glass.
+The levels are played at the eight active [Swiss FluxNet](https://swissfluxnet.ethz.ch/index.php/sites/) sites: Lägeren (CH-LAE), Davos (CH-DAV), Hönggerberg (CH-HON), Alp Weissenstein (CH-AWS), Chamau (CH-CHA), Früebüel (CH-FRU), Oensingen (CH-OE2) and Forel (CH-FOR). At Lägeren and Davos you run through the forest, and now and then at their sub-canopy stations (CH-LAS, CH-DAS) under the trees. Each site has its own country on the horizon and its own danger: cones and beechnuts, rockfall, ice, midges, cows or tractors. From level 7 a winter week under the Hochnebel can turn up at the lowland sites. The ETH main building shows on the horizon about once a level.
 
 ## Settings, and playing on your own data
 
@@ -98,4 +98,4 @@ To run them, configure a game with `-DBUILD_TESTING=ON`, build it, and run `ctes
 
 ## Licence
 
-Both games, including their images and sound effects, are licensed under the GNU General Public License, version 3 (`LICENSE`, and a copy in each game folder). The exceptions are the music, whose tracks in `assets\` are copyright Suno AI, and Flux Run's picture of Globi (`assets\globi.png`), a character of Globi Verlag; neither is covered by the GPL (see `assets\NOTICE.txt`). The portable folders ship the GPL with the licences of what comes with it: miniaudio, Qt, libfreenect (Apache 2.0; its headers are in each game's `third_party\libfreenect\`) and libusb 1.0.30 (LGPL 2.1, a separate DLL; its source is at https://github.com/libusb/libusb/releases/tag/v1.0.30).
+Both games, including their images and sound effects, are licensed under the GNU General Public License, version 3 (`LICENSE`, and a copy in each game folder). The exception is the music: the tracks in `assets\` are copyright Suno AI and not covered by the GPL (see `assets\NOTICE.txt`). The portable folders ship the GPL with the licences of what comes with it: miniaudio, Qt, libfreenect (Apache 2.0; its headers are in each game's `third_party\libfreenect\`) and libusb 1.0.30 (LGPL 2.1, a separate DLL; its source is at https://github.com/libusb/libusb/releases/tag/v1.0.30).

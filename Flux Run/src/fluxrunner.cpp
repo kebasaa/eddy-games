@@ -32,7 +32,6 @@
 
 #include <QButtonGroup>
 #include <QComboBox>
-#include <QCoreApplication>
 #include <QDir>
 #include <QFocusEvent>
 #include <QJsonObject>
@@ -245,10 +244,9 @@ qreal hash01(qreal k)
 constexpr qreal HAT_CROWN_WIDTH = 22.0;
 constexpr qreal HAT_HEIGHT = 0.85;
 
-// the forest the run goes through, and Globi in it: nearer than the rest of
-// the backdrop, so it moves more than half as fast as the runner
+// the forest the run goes through: nearer than the rest of the backdrop, so
+// it moves more than half as fast as the runner
 constexpr qreal FOREST_PARALLAX = 0.6;
-constexpr qreal GLOBI_HEIGHT = 54.0;
 
 ////////////////////////////////////////////////////////////////////////////////
 // the levels
@@ -3450,12 +3448,10 @@ void FluxRunner::drawSetting()
     // how long, and from what time of day: the first level in daylight
     dataSlots_ = between(spec_.minSlots, spec_.maxSlots);
 
-    // the ETH main building on the horizon about once a level, and in the
-    // forest now and then Globi: each passed somewhere in the middle
+    // the ETH main building on the horizon about once a level, passed
+    // somewhere in the middle
     const qreal levelWidth = (LEAD + dataSlots_) * BAR_W;
     ethX_ = chance(0.85) ? 0.15 * uniform(0.2, 0.8) * levelWidth + 0.5 * viewWidth() : -1.0;
-    const bool forest = site_ == Laegeren || site_ == Davos || site_ == Hoenggerberg;
-    globiX_ = forest && chance(0.7) ? FOREST_PARALLAX * uniform(0.15, 0.85) * levelWidth + 0.6 * viewWidth() : -1.0;
     const int sunriseSlot = qRound(sunrise_ * 2.0);
     const int sunsetSlot = qRound(sunset_ * 2.0);
     if (modifiers_ & NightShift)
@@ -6188,12 +6184,9 @@ void FluxRunner::paintParallax(QPainter &p) const
         }
     }
 
-    // at Laegeren and Davos the run goes through the forest; at Hoenggerberg
-    // Globi has the young plantation to himself
+    // at Laegeren and Davos the run goes through the forest
     if (site_ == Laegeren || site_ == Davos)
         paintForest(p, night);
-    else if (site_ == Hoenggerberg)
-        paintGlobi(p, night);
 }
 
 void FluxRunner::paintFarScenery(QPainter &p, qreal night) const
@@ -6801,40 +6794,6 @@ void FluxRunner::paintNearScenery(QPainter &p, qreal night) const
     }
 }
 
-// Globi's picture, from assets/globi.png beside the exe if it is there,
-// trimmed to the figure
-const QImage& globiArt()
-{
-    static const QImage art = []()
-    {
-        QImage image(QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("assets/globi.png")));
-        if (image.isNull())
-            return QImage();
-        image = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
-        int left = image.width();
-        int right = -1;
-        int top = image.height();
-        int bottom = -1;
-        for (int y = 0; y < image.height(); ++y)
-        {
-            const QRgb* line = reinterpret_cast<const QRgb*>(image.constScanLine(y));
-            for (int x = 0; x < image.width(); ++x)
-            {
-                if (qAlpha(line[x]) <= 40)
-                    continue;
-                left = std::min(left, x);
-                right = std::max(right, x);
-                top = std::min(top, y);
-                bottom = std::max(bottom, y);
-            }
-        }
-        if (right < left)
-            return QImage();
-        return image.copy(QRect(QPoint(left, top), QPoint(right, bottom)));
-    }();
-    return art;
-}
-
 // The forest the run goes through at Laegeren and Davos: trunks right behind
 // the trace, on a floor of their own, and the canopy above. Deeper in, at a
 // sub-canopy station, the canopy hides most of the sky, and by day the sun
@@ -6887,17 +6846,14 @@ void FluxRunner::paintForest(QPainter &p, qreal night) const
         p.drawRect(QRectF(x - wide / 2.0, -4.0, wide, floor + 2.0));
     }
 
-    // the trunks, with room left round Globi
+    // the trunks
     const qreal tile = subCanopy_ ? 46.0 : 74.0;
-    const QRectF globi = globiRect();
     for (qreal k = std::floor((shift - 60.0) / tile); k * tile - shift < w + 60.0; k += 1.0)
     {
         if (hash01(k + 801.0) > (subCanopy_ ? 0.85 : 0.55))
             continue;
         const qreal x = (k + 0.2 + 0.6 * hash01(k + 802.0)) * tile - shift;
         const qreal wide = (subCanopy_ ? 10.0 : 7.0) + 6.0 * hash01(k + 803.0);
-        if (!globi.isEmpty() && x + wide > globi.left() - 4.0 && x - wide < globi.right() + 4.0)
-            continue;
         const QColor own = mix(bark, bark.darker(130), hash01(k + 804.0));
         p.setPen(Qt::NoPen);
         p.setBrush(own);
@@ -6923,8 +6879,6 @@ void FluxRunner::paintForest(QPainter &p, qreal night) const
             }
         }
     }
-
-    paintGlobi(p, night);
 
     // the canopy over it all: beech leaves (bare in winter) or spruce
     const bool leafless = beech && seasonIndex_ == Winter;
@@ -6959,61 +6913,6 @@ void FluxRunner::paintForest(QPainter &p, qreal night) const
             const qreal r = 18.0 + 16.0 * hash01(salt + 904.0);
             p.drawEllipse(QPointF(x, depth * down * (0.2 + 0.6 * hash01(salt + 905.0))), r, 0.7 * r);
         }
-    }
-}
-
-// where Globi stands on the forest floor, on the screen; empty if not in view
-QRectF FluxRunner::globiRect() const
-{
-    const QImage& art = globiArt();
-    if (globiX_ < 0.0 || art.isNull())
-        return QRectF();
-    const qreal high = GLOBI_HEIGHT;
-    const qreal wide = high * art.width() / art.height();
-    const qreal x = globiX_ - cameraX_ * FOREST_PARALLAX;
-    if (x + wide < -40.0 || x > viewWidth() + 40.0)
-        return QRectF();
-    return QRectF(x, groundLine_ - 6.0 - high, wide, high);
-}
-
-// Globi, bent over his magnifying glass at a couple of mushrooms
-void FluxRunner::paintGlobi(QPainter &p, qreal night) const
-{
-    const QRectF where = globiRect();
-    if (where.isEmpty())
-        return;
-    auto shade = [night](const QColor& c) { return mix(c, QColor(12, 16, 28), 0.85 * night); };
-
-    // the mushrooms under the glass
-    const qreal floor = where.bottom();
-    for (const auto& [dx, size] : { std::pair<qreal, qreal>(1.04, 1.0), std::pair<qreal, qreal>(1.14, 0.7) })
-    {
-        const QPointF foot(where.left() + dx * where.width(), floor);
-        p.setPen(Qt::NoPen);
-        p.setBrush(shade(QColor(232, 222, 200)));
-        p.drawRect(QRectF(foot.x() - 1.0 * size, foot.y() - 5.0 * size, 2.0 * size, 5.0 * size));
-        p.setBrush(shade(QColor(150, 86, 46)));
-        p.drawChord(QRectF(foot.x() - 4.0 * size, foot.y() - 8.0 * size, 8.0 * size, 7.0 * size), 0, 180 * 16);
-    }
-
-    // the picture, scaled once for this size and screen, darkened at night
-    static QImage scaled;
-    const qreal ratio = scale() * devicePixelRatioF();
-    const QSize pixels(qRound(where.width() * ratio), qRound(where.height() * ratio));
-    if (scaled.size() != pixels)
-        scaled = globiArt().scaled(pixels, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-    if (night > 0.02)
-    {
-        QImage dark = scaled;
-        QPainter q(&dark);
-        q.setCompositionMode(QPainter::CompositionMode_SourceAtop);
-        q.fillRect(dark.rect(), QColor(12, 16, 28, static_cast<int>(0.8 * 255 * night)));
-        q.end();
-        p.drawImage(where, dark);
-    }
-    else
-    {
-        p.drawImage(where, scaled);
     }
 }
 

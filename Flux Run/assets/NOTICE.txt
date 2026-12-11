@@ -9,10 +9,3 @@ Sound effects
 The files in sfx/ are made by tools/make_sfx.py in the eddy-games repository
 and, like the rest of the game, are licensed under the GNU General Public
 License, version 3.
-
-Globi
------
-Globi is a character of Globi Verlag. The picture in globi.png is not covered
-by the GNU General Public License that applies to the rest of this game; it is
-included with the rights holder's permission and may not be reused without
-it. The game runs without the file: delete it and Globi simply stays away.

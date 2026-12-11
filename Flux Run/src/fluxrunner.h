@@ -485,8 +485,6 @@ private:
     void paintEthBuilding(QPainter& p, qreal x, qreal ground, const QColor& hills, qreal night) const;
     void paintNearScenery(QPainter& p, qreal night) const;
     void paintForest(QPainter& p, qreal night) const;
-    QRectF globiRect() const;
-    void paintGlobi(QPainter& p, qreal night) const;
     void paintAxes(QPainter& p) const;
     void paintAtmosphereBack(QPainter& p) const;
     void paintGround(QPainter& p) const;
@@ -564,7 +562,6 @@ private:
     int site_;
     bool subCanopy_ = false;    // at the site's sub-canopy station
     qreal ethX_ = -1.0;         // the ETH building, on the far horizon, or -1
-    qreal globiX_ = -1.0;       // Globi, in the forest, or -1
     qreal groundLine_ = 230.0;  // the trace's usual height
     QString siteName_;
     QString siteCode_;
