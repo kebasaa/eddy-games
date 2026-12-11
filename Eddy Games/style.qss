@@ -1,0 +1,35 @@
+/* The Exit button as in the games (their style.qss), sized in em so it grows
+   with the screen-scaled font. */
+
+QPushButton[commonButton2="true"] {
+    border: 1px solid #333333;
+    border-radius: 4px;
+    background-color: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
+                      stop: 0 #67c2ee, stop: 0.7 #2986f5, stop: 1 #2986f5);
+    min-width: 12em;
+    padding: 0.3em 1em;
+    color: white;
+}
+
+QPushButton[commonButton2="true"]:disabled {
+    color: #eee;
+    border: 1px solid #999;
+    background-color: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
+                                    stop: 0 #cacaca, stop: 0.7 #9a9a9a,
+                                    stop: 1 #9a9a9a);
+}
+
+QPushButton[commonButton2="true"]:hover,
+QPushButton[commonButton2="true"]:focus {
+    background-color: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
+                                 stop: 0 #30a0e7, stop: 0.7 #096cdb, stop: 1 #096cdb);
+}
+
+QPushButton[commonButton2="true"]:pressed {
+    background-color: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
+                             stop: 0 #2272a7, stop: 0.7 #043b79, stop: 1 #043b79);
+}
+
+QLabel#footer {
+    color: #9aa3ad;
+}
