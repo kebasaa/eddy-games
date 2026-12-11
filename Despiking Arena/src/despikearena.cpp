@@ -727,43 +727,6 @@ void DespikeArena::start()
     update();
 }
 
-void DespikeArena::setMouseEnabled(bool enabled)
-{
-    mouseEnabled_ = enabled;
-    update();
-}
-
-void DespikeArena::setAim(std::optional<QPointF> normalized)
-{
-    if (normalized == kinectAim_)
-        return;
-    const bool shown = kinectAim_.has_value();
-    kinectAim_ = normalized;
-    // the drawn cross replaces the cursor while there is one
-    if (shown != kinectAim_.has_value())
-        setCursor(kinectAim_ ? Qt::BlankCursor : Qt::CrossCursor);
-    update();
-}
-
-QPointF DespikeArena::aimPoint() const
-{
-    const QRectF plot = plotRect();
-    return QPointF(plot.left() + kinectAim_->x() * plot.width(),
-                   plot.top() + kinectAim_->y() * plot.height());
-}
-
-void DespikeArena::shootAtAim()
-{
-    if (state_ == State::Running && kinectAim_)
-        shootAt(aimPoint());
-}
-
-void DespikeArena::bfgAtAim()
-{
-    if (state_ == State::Running && kinectAim_)
-        bfgAt(aimPoint());
-}
-
 bool DespikeArena::isPlaying() const
 {
     return state_ == State::Countdown || state_ == State::Running;
@@ -1353,19 +1316,16 @@ void DespikeArena::paintEnd(QPainter &p) const
     {
         QString tip;
         if (worst == Escaped)
-            tip = mouseEnabled_ ? tr("Tip: shoot each demon before it floats off the top or out on the left.")
-                                : tr("Tip: flick at each demon before it floats off the top or out on the left.");
+            tip = tr("Tip: shoot each demon before it floats off the top or out on the left.");
         else if (worst == IcedEscaped)
             tip = tr("Tip: the iced demons take two hits and cost the most when they get away; shoot them first.");
         else
-            tip = mouseEnabled_ ? tr("Tip: keep clicking a -9999 gap until it is filled, before it scrolls away.")
-                                : tr("Tip: keep shooting a -9999 gap until it is filled, before it scrolls away.");
+            tip = tr("Tip: keep clicking a -9999 gap until it is filled, before it scrolls away.");
         say(tip, AMBER);
     }
 
     y = plot.bottom() - 2.2 * lineHeight;
-    say(mouseEnabled_ ? tr("Press Esc for your result")
-                      : tr("Press Esc, or hold both hands up, for your result"),
+    say(tr("Press Esc for your result"),
         QColor(255, 220, 120));
 }
 
@@ -1611,7 +1571,7 @@ qreal DespikeArena::kindDuration(PowerUp::Kind kind)
 
 void DespikeArena::mousePressEvent(QMouseEvent *event)
 {
-    if (state_ != State::Running || !mouseEnabled_)
+    if (state_ != State::Running)
     {
         QWidget::mousePressEvent(event);
         return;
@@ -1638,7 +1598,7 @@ void DespikeArena::bfgAt(const QPointF &at)
     update();
 }
 
-// one shot, from the mouse or the Kinect, in logical coordinates
+// one shot, in logical coordinates
 void DespikeArena::shootAt(const QPointF &screen)
 {
     // where the click lands on the plot, which may be tilted
@@ -1856,8 +1816,8 @@ void DespikeArena::paintEvent(QPaintEvent *event)
     p.fillRect(plot, QColor(16, 16, 16));
 
     //> The plot turns with the sonic: everything on it is drawn through the
-    //> tilt, clipped to the plot; the HUD, the countdown and the Kinect's
-    //> cross stay upright.
+    //> tilt, clipped to the plot; the HUD and the countdown stay
+    //> upright.
     p.save();
     p.setClipRect(plot);
     p.setTransform(tiltTransform(plot, tilt_), true);
@@ -1935,8 +1895,7 @@ void DespikeArena::paintEvent(QPaintEvent *event)
         p.setFont(warning);
         p.setPen(DANGER);
         p.drawText(QRectF(plot.left(), plot.top() + 6, plot.width(), 18), Qt::AlignCenter,
-                   mouseEnabled_ ? tr("SONIC TILTED: shoot \u27f2 to rotate the wind")
-                                 : tr("SONIC TILTED: flick at \u27f2 to rotate the wind"));
+                   tr("SONIC TILTED: shoot \u27f2 to rotate the wind"));
     }
 
     if (state_ == State::Countdown)
@@ -1956,18 +1915,13 @@ void DespikeArena::paintEvent(QPaintEvent *event)
         const qreal lineHeight = p.fontMetrics().height() + 2;
         const QRectF lines = plot.adjusted(0, plot.height() / 2 - 10, 0, 0);
         const QList<QPair<QColor, QString>> legendLines {
-            { QColor(230, 70, 60), mouseEnabled_ ? tr("Demons: shoot them (the iced ones take two)")
-                                                 : tr("Demons: point and flick your hand up to shoot (the iced ones take two)") },
+            { QColor(230, 70, 60), tr("Demons: shoot them (the iced ones take two)") },
             { STAR_BLUE, tr("★ Stars: valid data, leave them alone") },
-            { AMMO_GREEN, mouseEnabled_ ? tr("▼ Downward spikes: grab them to reload")
-                                        : tr("▼ Downward spikes: flick at them to reload") },
-            { DANGER, mouseEnabled_ ? tr("-9999 Drop-outs: click them until they are filled in")
-                                    : tr("-9999 Drop-outs: shoot them until they are filled in") },
-            { QUAD_VIOLET, mouseEnabled_ ? tr("Supplies drift below the series: grab them")
-                                         : tr("Supplies drift below the series: flick at them") },
+            { AMMO_GREEN, tr("▼ Downward spikes: grab them to reload") },
+            { DANGER, tr("-9999 Drop-outs: click them until they are filled in") },
+            { QUAD_VIOLET, tr("Supplies drift below the series: grab them") },
             { QColor(90, 150, 255), tr("\u27f2 Plot tilted? Shoot the spinning axes to rotate the wind") },
-            { AMMO_GREEN, mouseEnabled_ ? tr("BFG 42 charges as you despike: right-click to fire")
-                                        : tr("BFG 42 charges as you despike: both hands up to fire") }
+            { AMMO_GREEN, tr("BFG 42 charges as you despike: right-click to fire") }
         };
         for (int i = 0; i < legendLines.size(); ++i)
         {
@@ -1977,31 +1931,9 @@ void DespikeArena::paintEvent(QPaintEvent *event)
         }
     }
 
-    if (kinectAim_ && state_ == State::Running)
-        paintCrosshair(p, aimPoint());
-
     paintHud(p);
     if (state_ == State::Over)
         paintEnd(p);
-}
-
-// the Kinect's cross: a ring with ticks, light on dark with a dark outline
-void DespikeArena::paintCrosshair(QPainter &p, const QPointF &at) const
-{
-    const qreal r = 11.0;
-    for (const auto& pen : { QPen(QColor(0, 0, 0, 200), 4.0), QPen(QColor(255, 236, 160), 1.6) })
-    {
-        p.setPen(pen);
-        p.setBrush(Qt::NoBrush);
-        p.drawEllipse(at, r, r);
-        p.drawLine(at + QPointF(-r - 6, 0), at + QPointF(-r + 4, 0));
-        p.drawLine(at + QPointF(r - 4, 0), at + QPointF(r + 6, 0));
-        p.drawLine(at + QPointF(0, -r - 6), at + QPointF(0, -r + 4));
-        p.drawLine(at + QPointF(0, r - 4), at + QPointF(0, r + 6));
-    }
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(255, 236, 160));
-    p.drawEllipse(at, 1.5, 1.5);
 }
 
 void DespikeArena::paintSeries(QPainter &p) const

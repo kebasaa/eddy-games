@@ -31,7 +31,6 @@
 #include <QWidget>
 
 #include <array>
-#include <optional>
 
 class QTimer;
 
@@ -57,13 +56,6 @@ public:
     bool isFinished() const;
     /// on from a finished round: its result is reported (gameOver)
     void finish();
-
-    /// off while the Kinect plays: clicks in the arena then do nothing
-    void setMouseEnabled(bool enabled);
-    /// the Kinect's cross, 0..1 across and down the plot; none hides it
-    void setAim(std::optional<QPointF> normalized);
-    void shootAtAim();
-    void bfgAtAim();
 
     /// what a valid data point costs when it is shot
     static constexpr int VALID_DATA_PENALTY = 2;
@@ -183,7 +175,6 @@ private:
     QPointF rotorPos() const;
     void paintRotor(QPainter& p) const;
     void bfgAt(const QPointF& at);
-    QPointF aimPoint() const;
     void fireRocket(const QPointF& click);
     void fireBfg(const QPointF& click);
     void shootStar(int index);
@@ -215,7 +206,6 @@ private:
     void paintBuffChips(QPainter& p) const;
     void paintBfgGauge(QPainter& p) const;
     void paintHud(QPainter& p) const;
-    void paintCrosshair(QPainter& p, const QPointF& at) const;
 
     State state_;
     QTimer* timer_;
@@ -261,7 +251,6 @@ private:
     std::array<int, HarmCount> harmDamage_ {};
     int lastHarm_ = -1;
 
-    bool mouseEnabled_ = true;
     // the tilted sonic: the plot turned out of level, the series offset,
     // until the spinning axes (the rotor) are shot and the wind is rotated
     qreal tilt_ = 0.0;          // degrees, now
@@ -284,7 +273,6 @@ private:
     qreal lastDataSpike_ = -1e9;
     int streak_ = 0;            // quick kills in a row, for the chime's pitch
     qreal lastKill_ = -1e9;     // round time of the last single kill
-    std::optional<QPointF> kinectAim_;
 };
 
 #endif // DESPIKEARENA_H

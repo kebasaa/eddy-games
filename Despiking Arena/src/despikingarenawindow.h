@@ -24,14 +24,11 @@
 #include <QIcon>
 #include <QWidget>
 
-#include "kinectaim.h"
-#include "kinectsensor.h"
 #include "scoreboard.h"
 
 class DespikeArena;
 class FakeLoading;
 class HowToBox;
-class QButtonGroup;
 class QComboBox;
 class QLabel;
 class ScoreBox;
@@ -53,9 +50,6 @@ public:
     /// a spike demon rising out of a w' series, with an ammo spike below
     static QIcon appIcon();
 
-    /// play with the Kinect rather than the mouse, if its runtime is there
-    void useKinect();
-
 private:
     void launch();
     void startGame();
@@ -66,13 +60,8 @@ private:
     void toggleFullScreen();
     void escape();
 
-    /// the "How to play" box, for the mouse or the Kinect
-    void showHowTo(bool kinect);
-    void setKinectMode(bool on);
-    void setControlsEnabled(bool enabled);
-    void kinectStateChanged(KinectSensor::State state);
-    void kinectFrame(const KinectSkeleton& skeleton);
-    void updateKinectStatus();
+    /// the "How to play" box
+    void showHowTo();
 
     QString playerName() const;
     void choosePlayer(const QString& name);
@@ -92,14 +81,6 @@ private:
     QLabel* tag_;
 
     HowToBox* controlsText_;
-    QPushButton* mouseButton_;
-    QPushButton* kinectButton_;
-    QButtonGroup* controls_;
-    QLabel* kinectStatus_;
-    QProgressBar* holdBar_;
-    KinectSensor* kinect_;
-    KinectAim kinectAim_;
-    bool kinectMode_;
 
     ScoreBoard board_;
     QComboBox* player_;

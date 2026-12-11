@@ -32,8 +32,6 @@
 
 #include <functional>
 
-#include "kinectbody.h"
-#include "kinectsensor.h"
 #include "scoreboard.h"
 
 class FakeLoading;
@@ -92,7 +90,7 @@ public:
         bool timedOut;      // the last life went to the deadline
     };
 
-    /// what the player can do, from the keyboard or the Kinect
+    /// what the player can do
     enum class Control { Left, Right, Jump, Down, Fire, Pause };
 
     /// a run as it stood at the start of a level: enough to carry on from
@@ -140,25 +138,6 @@ public:
     /// the start of the level being played
     RunCheckpoint checkpoint() const { return checkpoint_; }
     void stop();
-    bool isPaused() const;
-    bool isRunning() const;
-    /// the title card before a level or a new life is up
-    bool onCard() const;
-
-    /// a control held or let go by something other than the keyboard;
-    /// repeating the same state does nothing, and Fire and Pause act on
-    /// down only
-    void setControl(Control control, bool down);
-    /// off while the Kinect plays: the movement and filter keys do nothing,
-    /// P and Esc still pause
-    void setKeyboardMovement(bool enabled);
-    /// keeps the title card up, with a note on it, until let go
-    void setCardHold(bool hold, const QString& note = QString());
-    /// pauses a running level, with why in place of the usual pause line
-    void pause(const QString& why);
-    /// the line under the pause screen that says how to carry on
-    void setPauseHint(const QString& hint);
-
     QSize sizeHint() const override;
 
 signals:
@@ -605,10 +584,6 @@ private:
     qreal bannerAge_;
     QString cardLine_;
     QString pauseLine_;
-    QString pauseHint_;
-    QString cardNote_;
-    bool cardHeld_;
-    bool keyboardMovement_;
 
     // this level
     int lives_;
@@ -650,8 +625,6 @@ public:
     void reset();
     /// on the intro, with nothing loading or running
     bool atIntro() const;
-    /// play with the Kinect rather than the keyboard, if its runtime is there
-    void useKinect();
 
 signals:
     void quitRequested();
@@ -664,7 +637,6 @@ private:
     void showResult(const FluxRunner::Result& result);
     void showGame();
     void showMenu();
-    void confirm();
     void startLoading(const QStringList& steps, int stepMs, std::function<void()> then);
 
     // the players, their runners and the scoreboard
@@ -679,13 +651,10 @@ private:
     void openSettings();
     void showDataLine();
 
-    /// the "How to play" box, for the keyboard or the Kinect
-    void showHowTo(bool kinect);
-    void setKinectMode(bool on);
-    void setModeEnabled(bool enabled);
-    void kinectStateChanged(KinectSensor::State state);
-    void kinectFrame(const KinectSkeleton& skeleton);
-    void updateKinectStatus();
+    /// the "How to play" box
+    void showHowTo();
+    /// the player, the runner and the site, fixed while a run is on
+    void setChoicesEnabled(bool enabled);
 
     QStackedWidget* stack_;
     QWidget* menu_;
@@ -702,16 +671,6 @@ private:
     QLabel* tag_;
     QPushButton* again_;
     QPushButton* next_;
-
-    QPushButton* keyboardButton_;
-    QPushButton* kinectButton_;
-    QButtonGroup* mode_;
-    QLabel* kinectStatus_;
-    QProgressBar* holdBar_;
-    KinectSensor* kinect_;
-    KinectBody body_;
-    bool kinectMode_;
-    bool wasOnCard_;
 
     ScoreBoard board_;
     QComboBox* player_;

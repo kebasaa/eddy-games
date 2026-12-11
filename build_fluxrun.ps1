@@ -10,9 +10,6 @@ param(
     [string]$CMake,
     [string]$BuildRoot,
     [string]$PortableDir,
-    # a libfreenect checkout with a Windows build: its DLLs and driver
-    # installer go into the portable folder, for the Kinect
-    [string]$Libfreenect,
 
     [switch]$SkipBuild,
     [switch]$KeepBuildArtifacts
@@ -397,13 +394,6 @@ else {
     $PortableDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PortableDir)
 }
 
-if ([string]::IsNullOrWhiteSpace($Libfreenect)) {
-    $Libfreenect = Join-Path (Split-Path -Parent $RepoRoot) 'libfreenect'
-}
-else {
-    $Libfreenect = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Libfreenect)
-}
-
 $GameSourceDir = Resolve-RequiredPath (Join-Path $RepoRoot $GameSourceFolder) "$GameName source directory"
 Resolve-RequiredPath (Join-Path $GameSourceDir 'CMakeLists.txt') "$GameName CMakeLists.txt" | Out-Null
 Write-Host "Using $GameName source directory: $GameSourceDir"
@@ -456,8 +446,7 @@ try {
             "-DCMAKE_PREFIX_PATH=$(Convert-ToCMakePath $QtPrefixPath)",
             "-DCMAKE_CXX_COMPILER=$(Convert-ToCMakePath $cxxCompiler)",
             "-DCMAKE_MAKE_PROGRAM=$(Convert-ToCMakePath $makeProgram)",
-            "-DCMAKE_BUILD_TYPE=$Configuration",
-            "-DLIBFREENECT_ROOT=$(Convert-ToCMakePath $Libfreenect)"
+            "-DCMAKE_BUILD_TYPE=$Configuration"
         ) -WorkingDirectory $RepoRoot
         Invoke-LoggedCommand -FilePath $cmakeCommand -Arguments @(
             '--build', (Convert-ToCMakePath $GameBuildDir),
@@ -489,18 +478,6 @@ try {
             $kept[$name] = [System.IO.File]::ReadAllBytes($file)
         }
     }
-    # and the Kinect recordings made with --kinect-guide: copied aside first,
-    # so they survive even a build that fails halfway
-    $recordings = Join-Path $PortableDir 'kinect-recordings'
-    $recordingsAside = Join-Path $BuildRoot "$PortableFolderName-kinect-recordings"
-    $hasRecordings = Test-Path -LiteralPath $recordings -PathType Container
-    if ($hasRecordings) {
-        if (Test-Path -LiteralPath $recordingsAside) {
-            Remove-Item -LiteralPath $recordingsAside -Recurse -Force
-        }
-        New-Item -ItemType Directory -Force -Path $BuildRoot | Out-Null
-        Copy-Item -LiteralPath $recordings -Destination $recordingsAside -Recurse -Force
-    }
     if (Test-Path -LiteralPath $PortableDir) {
         Remove-Item -LiteralPath $PortableDir -Recurse -Force
     }
@@ -508,12 +485,6 @@ try {
     foreach ($name in $kept.Keys) {
         [System.IO.File]::WriteAllBytes((Join-Path $PortableDir $name), $kept[$name])
     }
-    if ($hasRecordings) {
-        Copy-Item -LiteralPath $recordingsAside -Destination $recordings -Recurse -Force
-        Remove-Item -LiteralPath $recordingsAside -Recurse -Force
-        Write-Host "Kept the Kinect recordings in $recordings"
-    }
-
     $portableExe = Join-Path $PortableDir $ExeName
     Copy-Item -LiteralPath $GameExe -Destination $portableExe -Force
 
@@ -562,37 +533,6 @@ try {
     $noticeFile = Join-Path $GameSourceDir 'assets\NOTICE.txt'
     if (Test-Path -LiteralPath $noticeFile -PathType Leaf) {
         Copy-Item -LiteralPath $noticeFile -Destination (Join-Path $PortableLicensesDir 'music-NOTICE.txt') -Force
-    }
-
-    # the Kinect through libfreenect: its DLLs beside the exe, and its driver
-    # installer, which also fetches Microsoft's body model on each machine
-    $libfreenectDirs = @(
-        (Join-Path $Libfreenect 'build-release\lib\Release'),
-        (Join-Path $Libfreenect 'build-release\bin\Release'),
-        (Join-Path $Libfreenect '_deps\libusb\build\v145\x64\Release\dll')
-    )
-    $libfreenectFiles = @{}
-    foreach ($name in @('freenect.dll', 'freenect_nui.dll', 'libusb-1.0.dll', 'freenect-driver-install.exe')) {
-        foreach ($dir in $libfreenectDirs) {
-            $candidate = Join-Path $dir $name
-            if (Test-Path -LiteralPath $candidate -PathType Leaf) {
-                $libfreenectFiles[$name] = $candidate
-                break
-            }
-        }
-    }
-    $libusbLicense = Join-Path $Libfreenect '_deps\libusb\COPYING'
-    if ($libfreenectFiles.Count -eq 4 -and (Test-Path -LiteralPath $libusbLicense -PathType Leaf)) {
-        foreach ($file in $libfreenectFiles.Values) {
-            Copy-Item -LiteralPath $file -Destination $PortableDir -Force
-        }
-        Copy-Item -LiteralPath (Join-Path $GameSourceDir 'third_party\libfreenect\APACHE20') -Destination (Join-Path $PortableLicensesDir 'libfreenect-APACHE20.txt') -Force
-        Copy-Item -LiteralPath (Join-Path $GameSourceDir 'third_party\libfreenect\CONTRIB') -Destination (Join-Path $PortableLicensesDir 'libfreenect-CONTRIB.txt') -Force
-        Copy-Item -LiteralPath $libusbLicense -Destination (Join-Path $PortableLicensesDir 'libusb-COPYING.txt') -Force
-        Write-Host "Packaged libfreenect for the Kinect, from $Libfreenect"
-    }
-    else {
-        Write-Warning "libfreenect's DLLs, driver installer or libusb's licence were not all found under $Libfreenect; the portable folder plays with the Kinect only through the Kinect for Windows Runtime. Pass -Libfreenect to point at a libfreenect checkout with a Windows build."
     }
 
     Write-Step 'Portable build complete'

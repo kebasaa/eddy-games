@@ -38,9 +38,6 @@ public:
     /// the runner jumping a gap in a bar chart of fluxes
     static QIcon appIcon();
 
-    /// play with the Kinect rather than the keyboard, if its runtime is there
-    void useKinect();
-
 private:
     void toggleFullScreen();
     void escape();

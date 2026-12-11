@@ -30,27 +30,6 @@ QPushButton[commonButton2="true"]:pressed {
                              stop: 0 #2272a7, stop: 0.7 #043b79, stop: 1 #043b79);
 }
 
-/* the control choice: the chosen one solid with a light rim, the other an outline */
-QPushButton[commonButton2="true"]:checkable:!checked {
-    background-color: transparent;
-    border: 1px solid #2986f5;
-    color: #9cc8ff;
-}
-
-QPushButton[commonButton2="true"]:checkable:!checked:hover {
-    background-color: rgba(41, 134, 245, 60);
-}
-
-QPushButton[commonButton2="true"]:checkable:!checked:disabled {
-    border: 1px solid #555;
-    color: #777;
-}
-
-QPushButton[commonButton2="true"]:checked {
-    border: 2px solid #e8f2ff;
-    font-weight: bold;
-}
-
 QProgressBar#mainProgress {
     background-color: qlineargradient(spread:pad, x1:0, y1:0, x2:0, y2:1,
                       stop:0 #252525, stop:1 #1a1a1a);
