@@ -30,7 +30,8 @@ permissions:
   contents: read
 
 env:
-  QT_VERSION: '6.8.3'
+  # Qt 6.8 links Apple's AGL, which the macOS 26 SDK no longer has
+  QT_VERSION: '6.11.1'
 
 jobs:
   windows:
@@ -116,8 +117,7 @@ jobs:
           for game in "Flux Run:FluxRun" "Despiking Arena:DespikingArena"; do
             dir="${game%%:*}"; app="${game##*:}"; build="build/$app"
             cmake -S "$dir" -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
-                  -DGAME_VERSION="$VERSION" -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
-                  -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
+                  -DGAME_VERSION="$VERSION" -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
             cmake --build "$build" --parallel
             QT_QPA_PLATFORM=offscreen ctest --test-dir "$build" --output-on-failure
             macdeployqt "$build/$app.app"

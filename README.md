@@ -25,7 +25,7 @@ Despiking Arena then draws its line from that column. The spikes it holds become
 Each [release](https://github.com/kebasaa/eddy-games/releases) has both games for four systems:
 
 - **Windows:** `FluxRun-Setup-<version>.exe` and `DespikingArena-Setup-<version>.exe`. The game installs for you alone, so no administrator is needed, with an entry in the Start menu (and on the desktop if you like). Windows may warn that the installer is from an unknown publisher: *More info*, then *Run anyway*.
-- **macOS** (12 or newer, Apple silicon or Intel): `<Game>-<version>-macOS.dmg`. Open it and drag the game onto *Applications*. The game is not signed, so the first time, right-click it in Applications and choose *Open*, then *Open* again.
+- **macOS** (14 or newer, Apple silicon or Intel): `<Game>-<version>-macOS.dmg`. Open it and drag the game onto *Applications*. The game is not signed, so the first time, right-click it in Applications and choose *Open*, then *Open* again.
 - **Ubuntu** (24.04 or newer): `<game>_<version>_ubuntu-24.04_amd64.deb`, installed with `sudo apt install ./fluxrun_….deb`. It uses Ubuntu's own Qt.
 - **Fedora:** `<game>-<version>.fc<NN>.x86_64.rpm`, installed with `sudo dnf install ./fluxrun-….rpm`. It uses Fedora's own Qt.
 

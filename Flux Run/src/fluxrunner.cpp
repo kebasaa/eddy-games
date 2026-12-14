@@ -195,8 +195,6 @@ const int KILL_POINTS = 100;
 const int POWER_POINTS = 1000;
 
 const QColor UPTAKE(118, 189, 29);
-const QColor RELEASE(200, 110, 50);
-const QColor SPIKE_RED(210, 60, 50);
 const QColor AMBER(232, 163, 23);
 const QColor DANGER(230, 50, 40);
 const QColor COIN_GREEN(150, 220, 90);
