@@ -69,9 +69,12 @@ add_custom_command(TARGET DespikingArena POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_CURRENT_SOURCE_DIR}/assets" "${ASSETS_DESTINATION}")
 
-# the icon, on the exe on Windows
+# the icon, on the exe on Windows: compiled on its own, as windres is handed
+# the game's include folders unquoted, and a space in one breaks it
 if(WIN32)
-    target_sources(DespikingArena PRIVATE packaging/despikingarena.rc)
+    add_library(DespikingArenaIcon OBJECT packaging/despikingarena.rc)
+    set_target_properties(DespikingArenaIcon PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+    target_link_libraries(DespikingArena PRIVATE DespikingArenaIcon)
 endif()
 
 # installing and packaging: a macOS app bundle, and on Linux the usual

@@ -68,9 +68,12 @@ add_custom_command(TARGET FluxRun POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_CURRENT_SOURCE_DIR}/assets" "${ASSETS_DESTINATION}")
 
-# the icon, on the exe on Windows
+# the icon, on the exe on Windows: compiled on its own, as windres is handed
+# the game's include folders unquoted, and a space in one breaks it
 if(WIN32)
-    target_sources(FluxRun PRIVATE packaging/fluxrun.rc)
+    add_library(FluxRunIcon OBJECT packaging/fluxrun.rc)
+    set_target_properties(FluxRunIcon PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+    target_link_libraries(FluxRun PRIVATE FluxRunIcon)
 endif()
 
 # installing and packaging: a macOS app bundle, and on Linux the usual
