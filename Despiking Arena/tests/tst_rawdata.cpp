@@ -37,10 +37,11 @@ QString write(const QTemporaryDir& dir, const QString& name, const QByteArray& c
     return path;
 }
 
-// a real raw data file, read only; skipped where the drive is not mounted
-const char* const REAL_FILE = "Z:/CH-LAE_Laegeren/20_ec_fluxes/2026/Level-0/"
-                              "CH-LAE_AUTOTASK_FR-20261030-091003/1-0_rawdata_files_ascii/"
-                              "CH-LAE_202610291900.csv";
+// a real raw data file of your own, read only: its path in the
+// environment variable EDDY_GAMES_RAW_FILE, and the column to read in
+// EDDY_GAMES_RAW_COLUMN (or else the first); skipped without them
+const char* const REAL_FILE_VARIABLE = "EDDY_GAMES_RAW_FILE";
+const char* const REAL_COLUMN_VARIABLE = "EDDY_GAMES_RAW_COLUMN";
 
 } // namespace
 
@@ -174,25 +175,26 @@ void TestRawData::plantedSpikesAreFound()
 
 void TestRawData::realFileReadOnly()
 {
-    const QString path = QString::fromLatin1(REAL_FILE);
-    if (!QFileInfo::exists(path))
-        QSKIP("the CH-LAE raw data file is not reachable here");
+    const QString path = qEnvironmentVariable(REAL_FILE_VARIABLE);
+    if (path.isEmpty() || !QFileInfo::exists(path))
+        QSKIP("no raw data file given in EDDY_GAMES_RAW_FILE");
     const QDateTime before = QFileInfo(path).lastModified();
 
     const auto r = RawData::inspect(path);
     QVERIFY2(r.error.isEmpty(), qPrintable(r.error));
-    QCOMPARE(r.format.headerLines, 3);
-    int w = -1;
+    QVERIFY(!r.columns.isEmpty());
+    const QString wanted = qEnvironmentVariable(REAL_COLUMN_VARIABLE);
+    int column = wanted.isEmpty() ? r.columns.first().index : -1;
     for (const auto& c : r.columns)
     {
-        if (c.name == QStringLiteral("W_[HS50-B]"))
-            w = c.index;
+        if (c.name == wanted)
+            column = c.index;
     }
-    QVERIFY(w >= 0);
+    QVERIFY2(column >= 0, qPrintable(QStringLiteral("no numeric column named ") + wanted));
     std::vector<float> values;
-    QVERIFY(RawData::readColumn(path, r.format, w, values));
-    qInfo("W_[HS50-B]: %d values", int(values.size()));
-    QVERIFY(values.size() > 400000);
+    QVERIFY(RawData::readColumn(path, r.format, column, values));
+    qInfo("%d values", int(values.size()));
+    QVERIFY(!values.empty());
     // only ever read
     QCOMPARE(QFileInfo(path).lastModified(), before);
 }
