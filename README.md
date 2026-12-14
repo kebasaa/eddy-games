@@ -9,7 +9,7 @@ Both open full-screen, with music while you play and sound effects. F11 switches
 
 ## Players and the Top 10
 
-Before playing, type your name, or pick it from the list of earlier players (most recent first). Every round or run is kept, and the game's Top 10 shows each player once, with their best score; the result screen says where you stand. In Flux Run you also pick your runner from five, and where to run: the *Swiss tour* takes you to a different site each level, or pick one site for the whole run. A run can be carried on later: pick your name and press *Continue from level N*, and the same run's entry on the board goes up.
+Before playing, type your name, or pick it from the list of earlier players (most recent first). Every round or run is kept, and the game's Top 10 shows each player once, with their best score; the result screen says where you stand. In Flux Run you also pick your runner from seven, and where to run: the *Swiss tour* takes you to a different site each level, or pick one site for the whole run. A run can be carried on later: pick your name and press *Continue from level N*, and the same run's entry on the board goes up.
 
 The scores live in `scores.json` beside the exe, so they travel with the portable folder. If that folder is read-only, they go to `%LOCALAPPDATA%\eddy-games\<game>\` instead.
 

@@ -487,7 +487,10 @@ public:
         static SpriteSheet third(QStringLiteral(":/icons/figure3"));
         static SpriteSheet fourth(QStringLiteral(":/icons/figure4"));
         static SpriteSheet fifth(QStringLiteral(":/icons/figure5"));
-        const std::array<SpriteSheet*, FluxRunner::FIGURE_COUNT> all { &first, &second, &third, &fourth, &fifth };
+        static SpriteSheet sixth(QStringLiteral(":/icons/figure6"));
+        static SpriteSheet seventh(QStringLiteral(":/icons/figure7"));
+        const std::array<SpriteSheet*, FluxRunner::FIGURE_COUNT> all { &first, &second, &third, &fourth,
+                                                                       &fifth, &sixth, &seventh };
         SpriteSheet& wanted = *all[std::clamp(figure, 0, FluxRunner::FIGURE_COUNT - 1)];
         if (wanted.valid())
             return wanted;
@@ -8117,8 +8120,8 @@ QPixmap FluxRunner::sitePortrait(int site, int size)
             if (game.nightAt(x + half) < game.nightAt(best + half))
                 best = x;
         }
-        portrait = game.pictureAround(QPointF(best + half, PLAY_HEIGHT / 2.0), PLAY_HEIGHT / 2.0)
-                       .scaled(size, size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        portrait = game.pictureAround(QPointF(best + half, PLAY_HEIGHT / 2.0), PLAY_HEIGHT / 2.0,
+                                      size);
     }
     made.insert(key, portrait);
     return portrait;
@@ -8148,8 +8151,11 @@ void FluxRunner::stagePicture(FluxRunner &game, int site)
     game.showers_.clear();
 }
 
-QPixmap FluxRunner::pictureAround(const QPointF &world, qreal half)
+QPixmap FluxRunner::pictureAround(const QPointF &world, qreal half, int pixels)
 {
+    // drawn at the size wanted, not blown up afterwards
+    const qreal zoom = std::max(1.0, pixels / (2.0 * half));
+    resize(qRound(1.6 * VIEW_HEIGHT * zoom), qRound(VIEW_HEIGHT * zoom));
     const qreal levelWidth = bars_.size() * BAR_W;
     cameraX_ = std::clamp(world.x() - viewWidth() / 2.0, 0.0, std::max(levelWidth - viewWidth(), 0.0));
     sky_ = mix(DAY_SKY, NIGHT_SKY, nightAt(world.x()));
@@ -8159,7 +8165,9 @@ QPixmap FluxRunner::pictureAround(const QPointF &world, qreal half)
     // in the play area, whole
     QRectF square(world.x() - cameraX_ - half, world.y() - half, 2.0 * half, 2.0 * half);
     square.moveTop(std::clamp(square.top(), 0.0, PLAY_HEIGHT - square.height()));
-    return shot.copy(square.toAlignedRect());
+    const QRectF drawn(square.topLeft() * scale(), square.size() * scale());
+    return shot.copy(drawn.toAlignedRect())
+        .scaled(pixels, pixels, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 }
 
 //> Each thing is shown on one level of a grassland site in daylight, the
@@ -8247,20 +8255,13 @@ QPixmap FluxRunner::legendIcon(Legend thing, int size)
                 break;
             case Legend::Foe:
             {
-                // a reviewer if there is one, or else the first foe
-                const Foe* shown = nullptr;
-                for (Foe& foe : game.foes_)
-                {
-                    foe.alive = foe.active = true;
-                    foe.defeated = false;
-                    if (!shown || (shown->kind != FoeKind::Reviewer && foe.kind == FoeKind::Reviewer))
-                        shown = &foe;
-                }
-                if (shown)
-                {
-                    at = shown->body.feet - QPointF(0.0, shown->body.height / 2.0);
-                    half = std::max(20.0, 0.8 * shown->body.height);
-                }
+                // a reviewer of its own, on the flat ground, the same in every level
+                Foe foe { FoeKind::Reviewer, { flat, QPointF(), 11.0, 24.0, true },
+                          {}, 0.0, 0.0, -1, true, true, false };
+                foe.spawn = foe.body;
+                game.foes_ = { foe };
+                at = flat - QPointF(0.0, 12.0);
+                half = 20.0;
                 game.clockTime_ = 0.0;
                 break;
             }
@@ -8291,7 +8292,7 @@ QPixmap FluxRunner::legendIcon(Legend thing, int size)
                 {
                     game.pickups_ = { lying(i == 0 ? Item::Hat : Item::Coffee) };
                     p.drawPixmap(QRect(i * size, 0, size, size),
-                                 game.pictureAround(flat - QPointF(0.0, 9.0), 15.0));
+                                 game.pictureAround(flat - QPointF(0.0, 9.0), 15.0, size));
                 }
                 break;
             }
@@ -8319,8 +8320,7 @@ QPixmap FluxRunner::legendIcon(Legend thing, int size)
             }
         }
         if (picture.isNull())
-            picture = game.pictureAround(at, half).scaled(size, size, Qt::IgnoreAspectRatio,
-                                                          Qt::SmoothTransformation);
+            picture = game.pictureAround(at, half, size);
         made.insert(keyOf(t), picture);
     }
     return made.value(keyOf(thing));

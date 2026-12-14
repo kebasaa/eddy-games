@@ -8,6 +8,8 @@
         <file alias="figure3">img/figure3.png</file>
         <file alias="figure4">img/figure4.png</file>
         <file alias="figure5">img/figure5.png</file>
+        <file alias="figure6">img/figure6.png</file>
+        <file alias="figure7">img/figure7.png</file>
         <file alias="rover">img/ethz_rover.png</file>
     </qresource>
 </RCC>

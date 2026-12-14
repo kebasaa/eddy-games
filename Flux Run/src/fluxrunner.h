@@ -118,7 +118,7 @@ public:
     explicit FluxRunner(QWidget* parent = nullptr);
 
     /// how many runners there are to choose from
-    static const int FIGURE_COUNT = 5;
+    static const int FIGURE_COUNT = 7;
     /// a runner's picture, standing, for choosing between them
     static QPixmap figurePortrait(int figure, qreal dpr);
     /// a site as the game draws it, in daylight, size pixels square; for
@@ -495,8 +495,9 @@ private:
     /// a level of the site on a game never shown, ready to be drawn: in
     /// daylight, at rest, the runner out of sight
     static void stagePicture(FluxRunner& game, int site);
-    /// the square, half wide, around a point of the world, as drawn
-    QPixmap pictureAround(const QPointF& world, qreal half);
+    /// the square, half wide, around a point of the world, as drawn, the
+    /// game drawn large enough to make it pixels square
+    QPixmap pictureAround(const QPointF& world, qreal half, int pixels);
 
     State state_;
     QTimer* timer_;

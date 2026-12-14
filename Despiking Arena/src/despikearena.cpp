@@ -2529,12 +2529,18 @@ QPixmap DespikeArena::legendIcon(Legend thing, int size)
                 break;
             }
         }
+        // drawn at the size wanted, not blown up afterwards
+        const qreal zoom = std::max(1.0, size / keep.height());
+        arena.resize(qRound(VIEW_WIDTH * zoom), qRound(VIEW_HEIGHT * zoom));
         QPixmap shot(arena.size());
         shot.fill(Qt::black);
         arena.render(&shot);
-        const QPixmap picture = shot.copy(keep.toAlignedRect())
+        const qreal s = arena.scale();
+        const QRectF drawn(keep.topLeft() * s, keep.size() * s);
+        const QPixmap picture = shot.copy(drawn.toAlignedRect())
                                     .scaled(qRound(aspect * size), size, Qt::IgnoreAspectRatio,
                                             Qt::SmoothTransformation);
+        arena.resize(qRound(VIEW_WIDTH), qRound(VIEW_HEIGHT));
         made.insert(keyOf(t), picture);
     }
     return made.value(keyOf(thing));
