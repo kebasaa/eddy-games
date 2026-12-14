@@ -37,16 +37,16 @@ private slots:
 
 void TestScoreBoard::namesAreTidiedAndMatchedIgnoringCase()
 {
-    QCOMPARE(ScoreBoard::normalise(QStringLiteral("  Ada   Lovelace ")), QStringLiteral("Ada Lovelace"));
+    QCOMPARE(ScoreBoard::normalise(QStringLiteral("  Ant   Lion ")), QStringLiteral("Ant Lion"));
     QCOMPARE(ScoreBoard::normalise(QString(30, QLatin1Char('x'))).size(), ScoreBoard::MAX_NAME);
 
     QTemporaryDir dir;
     ScoreBoard board(dir.filePath(QStringLiteral("scores.json")));
-    board.touch(QStringLiteral("Ada")).data[QStringLiteral("figure")] = 2;
-    QVERIFY(board.player(QStringLiteral("ada")) != nullptr);
-    QCOMPARE(board.player(QStringLiteral("ADA "))->data.value(QStringLiteral("figure")).toInt(), 2);
-    board.touch(QStringLiteral("ada"));
-    QCOMPARE(board.playerNames(), QStringList { QStringLiteral("Ada") });
+    board.touch(QStringLiteral("Ant")).data[QStringLiteral("figure")] = 2;
+    QVERIFY(board.player(QStringLiteral("ant")) != nullptr);
+    QCOMPARE(board.player(QStringLiteral("ANT "))->data.value(QStringLiteral("figure")).toInt(), 2);
+    board.touch(QStringLiteral("ant"));
+    QCOMPARE(board.playerNames(), QStringList { QStringLiteral("Ant") });
 }
 
 void TestScoreBoard::bestFirstAndTopTen()
@@ -69,11 +69,11 @@ void TestScoreBoard::aContinuedRunUpdatesItsOwnEntry()
 {
     QTemporaryDir dir;
     ScoreBoard board(dir.filePath(QStringLiteral("scores.json")));
-    const QString run = board.add(QStringLiteral("Ada"), 1200, QStringLiteral("level 3"));
-    board.add(QStringLiteral("Bob"), 2000, QStringLiteral("level 4"));
+    const QString run = board.add(QStringLiteral("Ant"), 1200, QStringLiteral("level 3"));
+    board.add(QStringLiteral("Boar"), 2000, QStringLiteral("level 4"));
     QVERIFY(board.update(run, 3500, QStringLiteral("level 6")));
     QCOMPARE(board.top(10).size(), 2);
-    QCOMPARE(board.top(1).first().name, QStringLiteral("Ada"));
+    QCOMPARE(board.top(1).first().name, QStringLiteral("Ant"));
     QCOMPARE(board.top(1).first().detail, QStringLiteral("level 6"));
     QVERIFY(!board.update(QStringLiteral("gone"), 1, QString()));
 }
@@ -82,22 +82,22 @@ void TestScoreBoard::eachPlayerOnceWithTheirBest()
 {
     QTemporaryDir dir;
     ScoreBoard board(dir.filePath(QStringLiteral("scores.json")));
-    board.touch(QStringLiteral("Ada"));
-    const QString first = board.add(QStringLiteral("Ada"), 1200, QStringLiteral("level 3"));
-    const QString bob = board.add(QStringLiteral("Bob"), 2000, QStringLiteral("level 4"));
-    const QString best = board.add(QStringLiteral("ada"), 3000, QStringLiteral("level 6"));
-    const QString worse = board.add(QStringLiteral("ADA"), 500, QStringLiteral("level 1"));
+    board.touch(QStringLiteral("Ant"));
+    const QString first = board.add(QStringLiteral("Ant"), 1200, QStringLiteral("level 3"));
+    const QString boar = board.add(QStringLiteral("Boar"), 2000, QStringLiteral("level 4"));
+    const QString best = board.add(QStringLiteral("ant"), 3000, QStringLiteral("level 6"));
+    const QString worse = board.add(QStringLiteral("ANT"), 500, QStringLiteral("level 1"));
 
     const auto top = board.top(10);
     QCOMPARE(top.size(), 2);
     QCOMPARE(top.at(0).id, best);
     QCOMPARE(top.at(0).score, 3000);
-    QCOMPARE(top.at(1).id, bob);
+    QCOMPARE(top.at(1).id, boar);
 
     // every run of hers points at her place on the board, and at her best
     QCOMPARE(board.rank(first), 1);
     QCOMPARE(board.rank(worse), 1);
-    QCOMPARE(board.rank(bob), 2);
+    QCOMPARE(board.rank(boar), 2);
     QCOMPARE(board.best(worse).id, best);
     QCOMPARE(board.best(best).id, best);
     QVERIFY(board.best(QStringLiteral("no such run")).id.isEmpty());
@@ -115,16 +115,16 @@ void TestScoreBoard::savedAndLoadedAgain()
     QString run;
     {
         ScoreBoard board(path);
-        board.touch(QStringLiteral("Ada")).data[QStringLiteral("resume")]
+        board.touch(QStringLiteral("Ant")).data[QStringLiteral("resume")]
             = QJsonObject { { QStringLiteral("level"), 4 } };
-        run = board.add(QStringLiteral("Ada"), 777, QStringLiteral("level 4"));
+        run = board.add(QStringLiteral("Ant"), 777, QStringLiteral("level 4"));
         QVERIFY(board.save());
     }
     ScoreBoard again(path);
     QVERIFY(again.load());
     QCOMPARE(again.rank(run), 1);
     QCOMPARE(again.top(1).first().score, 777);
-    QCOMPARE(again.player(QStringLiteral("ada"))->data.value(QStringLiteral("resume")).toObject()
+    QCOMPARE(again.player(QStringLiteral("ant"))->data.value(QStringLiteral("resume")).toObject()
                  .value(QStringLiteral("level")).toInt(), 4);
 }
 

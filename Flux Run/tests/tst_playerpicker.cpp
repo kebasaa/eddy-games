@@ -34,37 +34,37 @@ private slots:
     void choosingAPreviousPlayerFillsTheName()
     {
         PlayerPicker picker;
-        picker.setPlayers({ QStringLiteral("Anna"), QStringLiteral("Ben") });
+        picker.setPlayers({ QStringLiteral("Ape"), QStringLiteral("Bee") });
         QSignalSpy changed(&picker, &PlayerPicker::nameChanged);
         auto list = picker.findChild<QComboBox*>();
         QCOMPARE(list->currentIndex(), -1);
         emit list->activated(1);
-        QCOMPARE(picker.name(), QStringLiteral("Ben"));
+        QCOMPARE(picker.name(), QStringLiteral("Bee"));
         QCOMPARE(changed.count(), 1);
-        QCOMPARE(changed.first().first().toString(), QStringLiteral("Ben"));
+        QCOMPARE(changed.first().first().toString(), QStringLiteral("Bee"));
     }
 
     void typingAKnownNamePicksItInTheList()
     {
         PlayerPicker picker;
-        picker.setPlayers({ QStringLiteral("Anna"), QStringLiteral("Ben") });
+        picker.setPlayers({ QStringLiteral("Ape"), QStringLiteral("Bee") });
         auto list = picker.findChild<QComboBox*>();
-        picker.setName(QStringLiteral("  anna "));
+        picker.setName(QStringLiteral("  ape "));
         QCOMPARE(list->currentIndex(), 0);
-        picker.setName(QStringLiteral("Annabel"));
+        picker.setName(QStringLiteral("Apex"));
         QCOMPARE(list->currentIndex(), -1);
     }
 
     void newPlayersKeepTheNameTyped()
     {
         PlayerPicker picker;
-        picker.setName(QStringLiteral("Cleo"));
+        picker.setName(QStringLiteral("Cod"));
         QSignalSpy changed(&picker, &PlayerPicker::nameChanged);
-        picker.setPlayers({ QStringLiteral("Cleo"), QStringLiteral("Anna") });
-        QCOMPARE(picker.name(), QStringLiteral("Cleo"));
+        picker.setPlayers({ QStringLiteral("Cod"), QStringLiteral("Ape") });
+        QCOMPARE(picker.name(), QStringLiteral("Cod"));
         QCOMPARE(changed.count(), 0);
         QCOMPARE(picker.findChild<QComboBox*>()->currentIndex(), 0);
-        QCOMPARE(picker.players(), QStringList({ QStringLiteral("Cleo"), QStringLiteral("Anna") }));
+        QCOMPARE(picker.players(), QStringList({ QStringLiteral("Cod"), QStringLiteral("Ape") }));
     }
 
     void noPreviousPlayersNoList()
@@ -72,7 +72,7 @@ private slots:
         PlayerPicker picker;
         picker.show();
         QVERIFY(picker.findChild<QComboBox*>()->isHidden());
-        picker.setPlayers({ QStringLiteral("Anna") });
+        picker.setPlayers({ QStringLiteral("Ape") });
         QVERIFY(!picker.findChild<QComboBox*>()->isHidden());
     }
 
