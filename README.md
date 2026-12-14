@@ -1,17 +1,11 @@
-# eddy-games
+# Eddy Games
 
-Two easter eggs from the EddyFlow GUI as standalone, full-screen games:
+Two little Eddy-Covariance inspired games:
 
-- **Flux Run** (`Flux Run/`): a side-scroller across a week of raw eddy covariance data at the Swiss FluxNet sites. Run to the flux tower before the deadline, with a hat on your head and, now and then, the ETHZ rover to ride. Grab the gold key riding on it and you can drive it, right over the data gaps; Space or Esc gets you off, and it trundles away on its own. The levels keep getting harder up to level 16.
-- **Despiking Arena** (`Despiking Arena/`): shoot the evil spikes before they escape into your w′ series, and when the sonic gets knocked out of level, shoot the spinning axes to rotate the wind.
+- **Flux Run** (`Flux Run/`): a side-scroller across a week of raw eddy covariance data at some FluxNet sites. Run to the flux tower before the deadline, with a hat on your head and, now and then, the ETHZ Mars rover to ride. Grab the gold key riding on it and you can drive it, right over the data gaps; Space or Esc gets you off, and it trundles away on its own. The levels keep getting harder up to level 16.
+- **Despiking Arena** (`Despiking Arena/`): Despike your Eddy Covariance data by shooting the evil spikes before they escape into your w′ series, and when the sonic gets knocked out of level, shoot the spinning axes to rotate the wind.
 
 Both open full-screen, with music while you play and sound effects. F11 switches to a window and back, M mutes the sound, Ctrl+Q quits, and Esc goes back to the menu (or quits from it). In both games, P or Esc pauses; P or a click carries on, and Q or Esc ends the run or round. In Despiking Arena, a round that ends stays frozen on its last moment, saying why it ended and where your health went, until Esc takes you to the result. Each menu has a How to play box.
-
-## Players and the Top 10
-
-Before playing, type your name, or pick it from the list of earlier players (most recent first). Every round or run is kept, and the game's Top 10 shows each player once, with their best score; the result screen says where you stand. In Flux Run you also pick your runner from seven, and where to run: the *Swiss tour* takes you to a different site each level, or pick one site for the whole run. A run can be carried on later: pick your name and press *Continue from level N*, and the same run's entry on the board goes up.
-
-The scores live in `scores.json` beside the exe, so they travel with the portable folder. An installed game, or one whose folder is read-only, keeps them in the player's own folder instead: `%LOCALAPPDATA%\eddy-games\<game>\` on Windows, `~/Library/Application Support/eddy-games/<game>/` on macOS and `~/.local/share/eddy-games/<game>/` on Linux. Updating or removing the game leaves them there.
 
 ## The Flux Run sites
 
@@ -41,7 +35,7 @@ On Linux the games are called `fluxrun` and `despikingarena`, and they are in th
 
 Each game looks for a newer release when it starts, and asks before doing anything. On Windows, *Update* downloads the new installer, which replaces the game and starts it again. On macOS and Linux, it opens the release's page, for you to download it. Without a network, or if GitHub cannot be reached, the game says nothing. *Settings* has a box to turn the check off.
 
-## Releasing
+## Releases
 
 GitHub builds and tests both games on Windows, macOS, Ubuntu and Fedora on every push to `main` and every pull request (`.github/workflows/build.yml`); the installers and packages of each build can be downloaded from the run's page for two weeks. To make a release, tag the commit with its version and push the tag:
 
