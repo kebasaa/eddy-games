@@ -65,6 +65,9 @@ public:
 
     /// at start: the saved volumes, and the saved data file loaded again
     static void applySaved(const QString& game);
+    /// whether the game looks for a newer release when it starts (yes,
+    /// unless the player said no)
+    static bool checksForUpdates(const QString& game);
 
 private:
     void loadFile();
@@ -76,6 +79,7 @@ private:
     QSlider* music_;
     QSlider* effects_;
     QCheckBox* mute_;
+    QCheckBox* updates_;
     QLabel* data_;
     QPushButton* builtIn_;
     QProgressBar* progress_;

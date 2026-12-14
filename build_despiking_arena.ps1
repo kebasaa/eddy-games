@@ -11,6 +11,10 @@ param(
     [string]$BuildRoot,
     [string]$PortableDir,
 
+    # the version this build is, as x.y.z (CI passes the release's tag);
+    # without it, the one in CMakeLists.txt
+    [string]$Version,
+
     [switch]$SkipBuild,
     [switch]$KeepBuildArtifacts
 )
@@ -439,7 +443,7 @@ try {
 
         New-Item -ItemType Directory -Force -Path $GameBuildDir | Out-Null
 
-        Invoke-LoggedCommand -FilePath $cmakeCommand -Arguments @(
+        $configureArguments = @(
             '-S', (Convert-ToCMakePath $GameSourceDir),
             '-B', (Convert-ToCMakePath $GameBuildDir),
             '-G', 'MinGW Makefiles',
@@ -447,7 +451,11 @@ try {
             "-DCMAKE_CXX_COMPILER=$(Convert-ToCMakePath $cxxCompiler)",
             "-DCMAKE_MAKE_PROGRAM=$(Convert-ToCMakePath $makeProgram)",
             "-DCMAKE_BUILD_TYPE=$Configuration"
-        ) -WorkingDirectory $RepoRoot
+        )
+        if ($Version) {
+            $configureArguments += "-DGAME_VERSION=$($Version.TrimStart('v'))"
+        }
+        Invoke-LoggedCommand -FilePath $cmakeCommand -Arguments $configureArguments -WorkingDirectory $RepoRoot
         Invoke-LoggedCommand -FilePath $cmakeCommand -Arguments @(
             '--build', (Convert-ToCMakePath $GameBuildDir),
             '--config', $Configuration,

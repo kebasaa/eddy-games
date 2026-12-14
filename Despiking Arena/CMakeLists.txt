@@ -1,17 +1,21 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(DespikingArena VERSION 1.0 LANGUAGES C CXX)
+project(DespikingArena VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
+# the version this build is: CI sets it from the release's tag (v1.2.0 is
+# 1.2.0); the games started at 1.0.0. A newer release is offered at start.
+set(GAME_VERSION "1.0.0" CACHE STRING "The version of this build, as x.y.z")
+
 # the tests are opt-in: cmake -DBUILD_TESTING=ON, then ctest
 option(BUILD_TESTING "Build the unit tests" OFF)
 include(CTest)
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Network)
 qt_standard_project_setup()
 
 qt_add_executable(DespikingArena WIN32
@@ -39,11 +43,14 @@ qt_add_executable(DespikingArena WIN32
     src/rawdata.h
     src/settingsdialog.cpp
     src/settingsdialog.h
+    src/updater.cpp
+    src/updater.h
     src/tilt.h
     resources.qrc
 )
 
-target_link_libraries(DespikingArena PRIVATE Qt6::Widgets)
+target_link_libraries(DespikingArena PRIVATE Qt6::Widgets Qt6::Network)
+target_compile_definitions(DespikingArena PRIVATE APP_VERSION="${GAME_VERSION}")
 
 # sound through miniaudio (third_party/miniaudio, public domain or MIT-0):
 # playback and decoding only, the same options for every file
@@ -62,6 +69,12 @@ endif()
 
 if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
+    qt_add_executable(tst_updater tests/tst_updater.cpp src/updater.cpp)
+    target_include_directories(tst_updater PRIVATE src)
+    target_link_libraries(tst_updater PRIVATE Qt6::Widgets Qt6::Network Qt6::Test)
+    add_test(NAME tst_updater COMMAND tst_updater)
+    set_tests_properties(tst_updater PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     qt_add_executable(tst_scoreboard tests/tst_scoreboard.cpp src/scoreboard.cpp)
     target_include_directories(tst_scoreboard PRIVATE src)
     target_link_libraries(tst_scoreboard PRIVATE Qt6::Core Qt6::Test)

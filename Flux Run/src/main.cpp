@@ -21,9 +21,11 @@
 #include <QApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QPalette>
 #include <QScreen>
 #include <QStyleFactory>
+#include <QTimer>
 
 #include <algorithm>
 #include <cstdio>
@@ -31,6 +33,12 @@
 #include "fluxrunwindow.h"
 #include "gameaudio.h"
 #include "settingsdialog.h"
+#include "updater.h"
+
+// the version, from the build (CMake's GAME_VERSION); the games started at 1.0.0
+#ifndef APP_VERSION
+#define APP_VERSION "1.0.0"
+#endif
 
 namespace {
 
@@ -65,19 +73,34 @@ void scaleFont(QApplication& app)
     app.setFont(font);
 }
 
+// the music and the effects: beside the exe in the portable folder and on
+// Windows, in the app bundle's Resources on macOS, under share/ on Linux
+QString assetsDir()
+{
+    const QDir exe(QCoreApplication::applicationDirPath());
+    for (const QString& candidate : { QStringLiteral("assets"),
+                                      QStringLiteral("../Resources/assets"),
+                                      QStringLiteral("../share/fluxrun/assets") })
+    {
+        if (QFileInfo(exe.filePath(candidate)).isDir())
+            return QDir::cleanPath(exe.filePath(candidate));
+    }
+    return exe.filePath(QStringLiteral("assets"));
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("Super Flux Run"));
+    QApplication::setApplicationVersion(QStringLiteral(APP_VERSION));
     QApplication::setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
     QApplication::setPalette(darkPalette());
     scaleFont(app);
 
-    // the music and the effects, from the assets folder beside the exe
     GameAudio& audio = GameAudio::instance();
-    audio.init(QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("assets")));
+    audio.init(assetsDir());
 
     // --audio-check: load every sound, report what failed and quit
     if (QCoreApplication::arguments().contains(QStringLiteral("--audio-check")))
@@ -100,6 +123,13 @@ int main(int argc, char *argv[])
 
     FluxRunWindow window;
     window.showFullScreen();
+
+    // a newer release, offered once the menu is up
+    if (SettingsDialog::checksForUpdates(QStringLiteral("Flux Run")))
+    {
+        auto updater = new Updater(QStringLiteral("Flux Run"), QStringLiteral("FluxRun"), &window);
+        QTimer::singleShot(1500, updater, &Updater::check);
+    }
     const int code = app.exec();
     audio.shutdown();
     return code;

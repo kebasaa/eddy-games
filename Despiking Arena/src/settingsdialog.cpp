@@ -21,6 +21,7 @@
 #include "settingsdialog.h"
 
 #include <QCheckBox>
+#include <QCoreApplication>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
@@ -205,6 +206,7 @@ SettingsDialog::SettingsDialog(const QString &game, QWidget *parent) :
     music_(new QSlider(Qt::Horizontal)),
     effects_(new QSlider(Qt::Horizontal)),
     mute_(new QCheckBox(tr("Mute everything (M)"))),
+    updates_(new QCheckBox(tr("Look for a new version when the game starts"))),
     data_(new QLabel),
     builtIn_(new QPushButton(tr("Back to the built-in data"))),
     progress_(new QProgressBar),
@@ -241,6 +243,22 @@ SettingsDialog::SettingsDialog(const QString &game, QWidget *parent) :
     soundLayout->addRow(tr("Effects"), effects_);
     soundLayout->addRow(QString(), mute_);
 
+    // a newer release, offered at start
+    updates_->setChecked(settings_->value(QStringLiteral("updates/check"), true).toBool());
+    connect(updates_, &QCheckBox::toggled, this, [this](bool on)
+    {
+        settings_->setValue(QStringLiteral("updates/check"), on);
+    });
+    auto updates = new QGroupBox(tr("Updates"));
+    auto updatesLayout = new QVBoxLayout(updates);
+    updatesLayout->addWidget(updates_);
+    const QString version = QCoreApplication::applicationVersion();
+    auto versionLabel = new QLabel(version.isEmpty() || version == QStringLiteral("0.0.0")
+                                       ? tr("This build has no version number, so it never looks.")
+                                       : tr("This is version %1.").arg(version));
+    versionLabel->setObjectName(QStringLiteral("howToFooter"));
+    updatesLayout->addWidget(versionLabel);
+
     // advanced: the data to play on
     auto load = new QPushButton(tr("Load raw data file…"));
     connect(load, &QPushButton::clicked, this, &SettingsDialog::loadFile);
@@ -269,6 +287,7 @@ SettingsDialog::SettingsDialog(const QString &game, QWidget *parent) :
 
     auto layout = new QVBoxLayout(this);
     layout->addWidget(sound);
+    layout->addWidget(updates);
     layout->addWidget(advanced);
     layout->addStretch(1);
     layout->addWidget(close);
@@ -313,6 +332,12 @@ void SettingsDialog::applySaved(const QString &game)
             return;
         }
     }
+}
+
+bool SettingsDialog::checksForUpdates(const QString &game)
+{
+    std::unique_ptr<QSettings> s(openSettings(game));
+    return s->value(QStringLiteral("updates/check"), true).toBool();
 }
 
 void SettingsDialog::loadFile()

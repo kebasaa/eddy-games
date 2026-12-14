@@ -40,11 +40,16 @@ ScoreBoard::ScoreBoard(const QString &filePath) :
 
 QString ScoreBoard::dataDir(const QString &game)
 {
-    // beside the exe, so the scores travel with the portable folder; a
-    // folder that cannot be written to sends them to the user's own
+    // beside the exe, so the scores travel with the portable folder; an
+    // installed game (Windows' installer leaves its uninstaller beside the
+    // exe; a macOS app bundle; /usr on Linux) or a folder that cannot be
+    // written to sends them to the user's own, where updates leave them be
     const QString beside = QCoreApplication::applicationDirPath();
+    const bool installed = QFileInfo::exists(QDir(beside).filePath(QStringLiteral("unins000.exe")))
+                           || beside.contains(QStringLiteral(".app/Contents/MacOS"))
+                           || beside.startsWith(QStringLiteral("/usr/"));
     QFile probe(QDir(beside).filePath(QStringLiteral(".write-test")));
-    if (probe.open(QIODevice::WriteOnly))
+    if (!installed && probe.open(QIODevice::WriteOnly))
     {
         probe.close();
         probe.remove();
