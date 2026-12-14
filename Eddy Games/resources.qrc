@@ -1,7 +1,0 @@
-<!DOCTYPE RCC><RCC version="1.0">
-    <qresource prefix="/">
-        <file>style.qss</file>
-        <file>img/flux_run.png</file>
-        <file>img/despiking_arena.png</file>
-    </qresource>
-</RCC>

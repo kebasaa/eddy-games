@@ -27,7 +27,6 @@
 #include <QPixmap>
 #include <QProgressBar>
 #include <QComboBox>
-#include <QCoreApplication>
 #include <QDir>
 #include <QLineEdit>
 #include <QPushButton>
@@ -780,9 +779,7 @@ DespikingArenaWindow::DespikingArenaWindow(QWidget *parent) :
     rankFont.setBold(true);
     rank_->setFont(rankFont);
 
-    // started from the Eddy Games menu, which is still there behind it
-    const bool fromMenu = QCoreApplication::arguments().contains(QStringLiteral("--from-menu"));
-    auto quit = makeButton(fromMenu ? tr("Pick another game") : tr("Quit"));
+    auto quit = makeButton(tr("Quit"));
     connect(quit, &QPushButton::clicked, this, &QWidget::close);
 
     //> Who is playing: a name typed in, or picked from those who played

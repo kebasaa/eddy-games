@@ -32,7 +32,6 @@
 
 #include <QButtonGroup>
 #include <QComboBox>
-#include <QCoreApplication>
 #include <QDir>
 #include <QFocusEvent>
 #include <QJsonObject>
@@ -8635,9 +8634,7 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     connect(next_, &QPushButton::clicked, this, &FluxRunnerPanel::continueRun);
     auto back = makeButton(tr("Back to the menu"));
     connect(back, &QPushButton::clicked, this, &FluxRunnerPanel::reset);
-    // started from the Eddy Games menu, which is still there behind it
-    const bool fromMenu = QCoreApplication::arguments().contains(QStringLiteral("--from-menu"));
-    auto quit = makeButton(fromMenu ? tr("Pick another game") : tr("Quit"));
+    auto quit = makeButton(tr("Quit"));
     connect(quit, &QPushButton::clicked, this, &FluxRunnerPanel::quitRequested);
 
     //> Who is playing: a name typed in, or picked from those who played
