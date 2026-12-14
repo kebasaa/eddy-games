@@ -65,7 +65,7 @@ const QStringList& doomSteps()
 {
     static const QStringList list {
         QStringLiteral("Loading DOOM.WAD…"),
-        QStringLiteral("Despiking demons…"),
+        QStringLiteral("Despiking evil spikes…"),
         QStringLiteral("Applying WPL correction to the plasma rifle…"),
         QStringLiteral("Rotating coordinates into hell (double rotation)…"),
         QStringLiteral("Computing the footprint of the Cyberdemon…"),
@@ -75,16 +75,16 @@ const QStringList& doomSteps()
         QStringLiteral("Planar-fitting the floor of Hell…"),
         QStringLiteral("Heating the IRGA to 666 °C…"),
         QStringLiteral("Applying a high-frequency correction to the BFG…"),
-        QStringLiteral("Converting demons to µmol m⁻² s⁻¹…"),
+        QStringLiteral("Converting evil spikes to µmol m⁻² s⁻¹…"),
         QStringLiteral("Checking the Barons of Hell for stationarity…"),
         QStringLiteral("Loading the blue keycard (sonic calibration file)…"),
-        QStringLiteral("Filling gaps in the demon population with MDS…"),
+        QStringLiteral("Filling gaps in the evil spike population with MDS…"),
         QStringLiteral("Removing the u* threshold from Hell…"),
         QStringLiteral("Synchronising the sonic with the rocket launcher…"),
         QStringLiteral("Spectrally correcting the screams…"),
         QStringLiteral("Unpacking the .ghg files of the damned…"),
-        QStringLiteral("Averaging each demon over thirty minutes…"),
-        QStringLiteral("Cleaning demon blood off the IRGA window…"),
+        QStringLiteral("Averaging each evil spike over thirty minutes…"),
+        QStringLiteral("Cleaning evil spike blood off the IRGA window…"),
         QStringLiteral("Aligning the sonic with the north gate of Hell…"),
         QStringLiteral("Computing the ogive of the Spider Mastermind…"),
         QStringLiteral("Flagging the Cacodemons as quality 2…"),
@@ -102,12 +102,12 @@ const QStringList& doomSteps()
 const QStringList& doomSentences()
 {
     static const QStringList list {
-        QStringLiteral("The only demons you're allowed to fight today are spikes in your w′ time series."),
+        QStringLiteral("The only evil spikes you're allowed to fight today are in your w′ time series."),
         QStringLiteral("Your flux footprint is not supposed to extend into Hell."),
         QStringLiteral("The Cyberdemon failed the stationarity test anyway."),
         QStringLiteral("BFG stands for Big Flux Gap. Go fill yours."),
         QStringLiteral("No rip and tear: only despike and detrend."),
-        QStringLiteral("Your u* filter says it's too calm for demon slaying."),
+        QStringLiteral("Your u* filter says it's too calm for evil spike slaying."),
         QStringLiteral("The only thing to shoot at today is the energy balance closure."),
         QStringLiteral("Hell is warm, but the WPL correction still applies."),
         QStringLiteral("Keycard required: blue for Basic Settings, red for Advanced."),
@@ -119,18 +119,18 @@ const QStringList& doomSentences()
         QStringLiteral("Hell has a closed energy balance. It's the only place that does."),
         QStringLiteral("IDKFA gives you every key. It still won't unlock your logger."),
         QStringLiteral("The Imps prefer Reynolds decomposition to fireballs."),
-        QStringLiteral("Real demons don't sit in your footprint. Cows do."),
+        QStringLiteral("Real evil spikes don't sit in your footprint. Cows do."),
         QStringLiteral("The BFG 9000 fires one enormous flux. Please don't publish it."),
         QStringLiteral("Nobody has ever despiked the Icon of Sin. Nobody."),
         QStringLiteral("Your time lag is longer than a Doom level loading on a 386."),
         QStringLiteral("The Cyberdemon's footprint covers the whole map. Yours covers a car park."),
         QStringLiteral("Lost Souls are just half-hours without a quality flag."),
-        QStringLiteral("Demons spawn at random. So do the gaps in your data."),
+        QStringLiteral("Evil spikes spawn at random. So do the gaps in your data."),
         QStringLiteral("The shotgun is just a median filter with attitude."),
         QStringLiteral("The gate of Hell is guarded by a quality flag."),
         QStringLiteral("Only the Doom Slayer and PhD students work without sleep."),
         QStringLiteral("Your cospectra look like a Doom level map. That's not a compliment."),
-        QStringLiteral("Every demon you shot was a spike. Every spike you missed is in your paper."),
+        QStringLiteral("Every evil spike you shot is out of your data. Every one you missed is in your paper."),
         QStringLiteral("Nightmare difficulty: processing a whole year of data the week before the deadline.")
     };
     return list;
@@ -158,7 +158,7 @@ const RankTier& diedTier()
         QStringLiteral("Spike Casualty"),
         QStringLiteral("Overrun by Outliers"),
         QStringLiteral("Former Flux Slayer"),
-        QStringLiteral("Demon Chow"),
+        QStringLiteral("Evil Spike Chow"),
         QStringLiteral("Case Study in the Methods Section"),
         QStringLiteral("Victim of Non-Stationarity"),
         QStringLiteral("Lost in the Noise"),
@@ -189,10 +189,10 @@ const RankTier& diedTier()
         QStringLiteral("You fell after {n_spikes}. The data will be published anyway, with a long footnote."),
         QStringLiteral("Your health hit zero with {e_spikes} still loose in {place}."),
         QStringLiteral("{who} found your remains next to the sonic, clutching {tool}."),
-        QStringLiteral("The demons won. {place} belongs to them now."),
+        QStringLiteral("The evil spikes won. {place} belongs to them now."),
         QStringLiteral("You despiked {n}, but the {e_spikes} that escaped were a bit much. {who} sends condolences."),
         QStringLiteral("Game over. {tool} was right there, and you never used it."),
-        QStringLiteral("Your w′ is now mostly demon. {who} wants to know why the fluxes doubled."),
+        QStringLiteral("Your w′ is now mostly evil spikes. {who} wants to know why the fluxes doubled."),
         QStringLiteral("You held out for {n_spikes}. Then {place} went dark."),
         QStringLiteral("The spikes ate your health, then your deadline. {who} is not surprised."),
         QStringLiteral("{e_spikes} escaped and set up camp in {place}."),
@@ -202,7 +202,7 @@ const RankTier& diedTier()
         QStringLiteral("The data manager marks your run as unrecoverable. {who} agrees."),
         QStringLiteral("{n_spikes} despiked, one PhD lost. {who} will write the obituary in the methods section."),
         QStringLiteral("Your last words were \"it's probably just noise\". It wasn't."),
-        QStringLiteral("The demons flagged you as a 2 and removed you from the dataset."),
+        QStringLiteral("The evil spikes flagged you as a 2 and removed you from the dataset."),
         QStringLiteral("{e_spikes} got through. {place} will never be the same."),
         QStringLiteral("You should have trusted {tool}. {who} did, and they're fine."),
         QStringLiteral("Overrun after {n_spikes}. Your fluxes are now mostly fiction."),
@@ -212,7 +212,7 @@ const RankTier& diedTier()
         QStringLiteral("{e_spikes} made it into the annual budget. Your carbon sink is now a source."),
         QStringLiteral("You despiked {n}. The Cyberdemon despiked you."),
         QStringLiteral("Health: 0%. Spikes: plenty. {who}: disappointed."),
-        QStringLiteral("The demons sent your data to {place} and your manuscript to Reviewer 2."),
+        QStringLiteral("The evil spikes sent your data to {place} and your manuscript to Reviewer 2."),
         QStringLiteral("You'll respawn tomorrow. The spikes in {place} already have.")
       } };
     return tier;
@@ -269,7 +269,7 @@ const QList<RankTier>& rankTiers()
             QStringLiteral("Your despiking has the precision of {tool} run with the wrong settings."),
             QStringLiteral("With {n} despiked, {place} is only slightly haunted."),
             QStringLiteral("{e_spikes} escaped. {who} is updating the risk assessment."),
-            QStringLiteral("You got {n_spikes}. The demons are calling it a moral victory."),
+            QStringLiteral("You got {n_spikes}. The evil spikes are calling it a moral victory."),
             QStringLiteral("Keep practising. {tool} took years to get this good."),
             QStringLiteral("{n_spikes} removed. The rest are now peer-reviewing each other."),
             QStringLiteral("{who} says it looks fine, but they were looking at {place}."),
@@ -277,11 +277,11 @@ const QList<RankTier>& rankTiers()
             QStringLiteral("{n_spikes}: enough for one very short methods paragraph."),
             QStringLiteral("{e_spikes} are now living rent-free in {place}."),
             QStringLiteral("{who} asks if you'd like to try the tutorial level. It's called \"calibration\"."),
-            QStringLiteral("You found the trigger. Next time, find the demons."),
+            QStringLiteral("You found the trigger. Next time, find the evil spikes."),
             QStringLiteral("{n_spikes} despiked. The rest have been reclassified as natural variability."),
             QStringLiteral("{place} is still full of spikes, but you tried, and that's what matters to {who}."),
             QStringLiteral("{tool} would have got at least twice as many. Just saying."),
-            QStringLiteral("A gentle {n_spikes}. The demons barely noticed."),
+            QStringLiteral("A gentle {n_spikes}. The evil spikes barely noticed."),
             QStringLiteral("{e_spikes} escaped. They've already emailed {who}."),
             QStringLiteral("You despiked {n}, which is {n} more than the default settings manage."),
             QStringLiteral("{who} awards you a participation certificate, printed on the back of an old calibration sheet.")
@@ -340,7 +340,7 @@ const QList<RankTier>& rankTiers()
             QStringLiteral("{tool} and you: a partnership for the ages."),
             QStringLiteral("You despiked {n}. The spikes have started a support group."),
             QStringLiteral("{who} would like to cite your score in their review."),
-            QStringLiteral("{n_spikes} despiked. The demons have added you to their watchlist."),
+            QStringLiteral("{n_spikes} despiked. The evil spikes have added you to their watchlist."),
             QStringLiteral("{place} thanks you. It had been getting noisy."),
             QStringLiteral("{e_spikes} escaped into {place}. You'll get them in the next round of revisions."),
             QStringLiteral("A good day on the tower: {n_spikes} and all ten fingers."),
@@ -393,7 +393,7 @@ const QList<RankTier>& rankTiers()
             QStringLiteral("You despiked {n} while {tool} was still loading."),
             QStringLiteral("{e_spikes} got away, and they'll be telling stories about you."),
             QStringLiteral("{who} asked you to review {tool}. You gave it two stars."),
-            QStringLiteral("{n_spikes}. The demons have requested a transfer to another site."),
+            QStringLiteral("{n_spikes}. The evil spikes have requested a transfer to another site."),
             QStringLiteral("{place} is so clean it squeaks. {who} is suspicious."),
             QStringLiteral("With {n} despiked, your fluxes finally look like the textbook."),
             QStringLiteral("{n_spikes} despiked. The spikes now avoid your tower on purpose."),
@@ -414,7 +414,7 @@ const QList<RankTier>& rankTiers()
             QStringLiteral("{e_spikes} escaped into {place}, where they'll be very lonely."),
             QStringLiteral("{n_spikes}: enough for a paper, a poster and a slightly smug email."),
             QStringLiteral("{who} has framed your score and hung it in the hut."),
-            QStringLiteral("The demons are drafting a formal complaint to {who}.")
+            QStringLiteral("The evil spikes are drafting a formal complaint to {who}.")
           } },
         { 70,
           {
@@ -460,7 +460,7 @@ const QList<RankTier>& rankTiers()
             QStringLiteral("{who} wants your settings. You've told them to find their own."),
             QStringLiteral("{n_spikes}: enough to rewrite the textbook chapter on despiking."),
             QStringLiteral("{place} is so clean that the random uncertainty has gone home."),
-            QStringLiteral("The demons have filed for bankruptcy. You despiked {n}."),
+            QStringLiteral("The evil spikes have filed for bankruptcy. You despiked {n}."),
             QStringLiteral("{n_spikes} despiked. Your name now appears in the default configuration."),
             QStringLiteral("{who} invites you to give the plenary. The topic: \"Just shoot them\"."),
             QStringLiteral("{e_spikes} escaped, but they'll never work in this footprint again."),
@@ -479,7 +479,7 @@ const QList<RankTier>& rankTiers()
             QStringLiteral("With {n} despiked, your paper writes itself."),
             QStringLiteral("{place} is ready for the database, the journal and the museum."),
             QStringLiteral("{n_spikes}. Future students will hear about you, in hushed tones."),
-            QStringLiteral("The demons now warn their children about you.")
+            QStringLiteral("The evil spikes now warn their children about you.")
           } },
         { std::numeric_limits<int>::max(),
           {
@@ -518,7 +518,7 @@ const QList<RankTier>& rankTiers()
             QStringLiteral("{n_spikes} despiked! {place} is spotless and {who} is speechless."),
             QStringLiteral("{n_spikes} despiked, {e_spikes} escaped. Every flux network wants to hire you."),
             QStringLiteral("Legend says {tool} was named after you."),
-            QStringLiteral("{n_spikes}. The demons have formally surrendered to {who}."),
+            QStringLiteral("{n_spikes}. The evil spikes have formally surrendered to {who}."),
             QStringLiteral("{place} is now a protected area. Spikes are banned."),
             QStringLiteral("You despiked {n}. Somewhere, a sonic anemometer wept with joy."),
             QStringLiteral("{who} has retired, knowing the data are in safe hands."),
@@ -531,7 +531,7 @@ const QList<RankTier>& rankTiers()
             QStringLiteral("{place} is so clean it now counts as a reference dataset."),
             QStringLiteral("You despiked {n}. The spikes have switched careers to remote sensing."),
             QStringLiteral("{n_spikes}: a new world record, pending review by {who}."),
-            QStringLiteral("The demons now use your name as a curse."),
+            QStringLiteral("The evil spikes now use your name as a curse."),
             QStringLiteral("{n_spikes} despiked. The half-hours are queueing up to thank you."),
             QStringLiteral("{who} has nominated you for a medal. It's made of recycled guy wire."),
             QStringLiteral("{place} will be taught in textbooks as \"the clean one\"."),
@@ -561,7 +561,7 @@ const QStringList& validDataTemplates()
 {
     static const QStringList list {
         QStringLiteral("You also deleted {v_points} of perfectly good data. {who} noticed."),
-        QStringLiteral("Sadly, {v_points} of valid data went down with the demons."),
+        QStringLiteral("Sadly, {v_points} of valid data went down with the evil spikes."),
         QStringLiteral("{v_points} of real turbulence got despiked too. {place} will remember."),
         QStringLiteral("You shot {v_points} of genuine eddies. They had families."),
         QStringLiteral("{who} would like a word about the {v_points} of valid data you removed."),
@@ -829,8 +829,8 @@ DespikingArenaWindow::DespikingArenaWindow(QWidget *parent) :
     columnLayout->addLayout(playerRow);
     auto boxes = new QHBoxLayout;
     boxes->setSpacing(fontMetrics().height());
-    boxes->addWidget(controlsText_, 3);
-    boxes->addWidget(scores_, 2, Qt::AlignTop);
+    boxes->addWidget(controlsText_, 2);
+    boxes->addWidget(scores_, 1, Qt::AlignTop);
     columnLayout->addLayout(boxes);
     columnLayout->addLayout(centredRow({ launchButton_, settings, quit }));
     columnLayout->addWidget(bar_);
@@ -1055,21 +1055,33 @@ void DespikingArenaWindow::escape()
 
 void DespikingArenaWindow::showHowTo()
 {
-    const QString goal = tr("Spike demons rise out of the w′ series. Shoot them before they escape: "
+    const QString goal = tr("Evil spikes rise out of the w′ series. Shoot them before they escape: "
                             "every one that gets away costs you health. Survive the 40-second round "
                             "and despike as many as you can.");
-    const HowToBox::Row spare { tr("Don't shoot"),
-                                tr("The blue ★ stars. They are valid data and cost you "
-                                   "points.") };
+    // each thing as the arena draws it, beside its line
+    const qreal dpr = devicePixelRatioF();
+    const int size = controlsText_->iconSize();
+    auto icon = [dpr, size](DespikeArena::Legend thing) {
+        QPixmap picture = DespikeArena::legendIcon(thing, qRound(size * dpr));
+        picture.setDevicePixelRatio(dpr);
+        return picture;
+    };
+    using L = DespikeArena::Legend;
     controlsText_->setContent(tr("How to play"), goal, {
-        { tr("Shoot a demon"), tr("Left-click it. The iced ones take two hits.") },
-        { tr("Reload"), tr("Click a green ▼ spike hanging below the line.") },
-        { tr("Fill a -9999 gap"), tr("Click it until it is filled in, before it gets away.") },
-        { tr("Grab supplies"), tr("Click them as they drift past below the line.") },
-        { tr("Fire the BFG 42"), tr("Right-click once its gauge is full.") },
-        { tr("Level the sonic"), tr("When the plot tilts, shoot the spinning ⟲ axes to "
-                                    "rotate the wind.") },
-        spare
+        { tr("Evil spikes"), tr("Left-click one to shoot it."), icon(L::Spike) },
+        { tr("Iced ones"), tr("Take two hits, and cost the most when they get away."),
+          icon(L::IcedSpike) },
+        { tr("Ammo"), tr("Click a green ▼ spike hanging below the line to reload."),
+          icon(L::Ammo) },
+        { tr("-9999 gaps"), tr("Click one until it is filled in, before it gets away."),
+          icon(L::Gap) },
+        { tr("Supplies"), tr("Click them as they drift past below the line."),
+          icon(L::Supplies) },
+        { tr("BFG 42"), tr("Right-click to fire it once its gauge is full."), icon(L::Bfg) },
+        { tr("Spinning axes"), tr("When the plot tilts, shoot them to rotate the wind and "
+                                  "level the sonic."), icon(L::Rotor) },
+        { tr("Blue stars"), tr("Don't shoot: they are valid data, and cost you points."),
+          icon(L::Star) }
     }, tr("P or Esc pauses; Q or Esc then ends the round · Esc at its end shows your result · "
           "M mutes the sound · F11 window or full screen · Ctrl+Q quits"));
 }

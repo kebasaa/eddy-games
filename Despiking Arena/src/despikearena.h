@@ -27,6 +27,7 @@
 #include <QColor>
 #include <QElapsedTimer>
 #include <QList>
+#include <QPixmap>
 #include <QPointF>
 #include <QWidget>
 
@@ -63,6 +64,12 @@ public:
 
     /// what a valid data point costs when it is shot
     static constexpr int VALID_DATA_PENALTY = 2;
+
+    /// what the How to play box shows beside each line
+    enum class Legend { Spike, IcedSpike, Ammo, Gap, Supplies, Bfg, Rotor, Star };
+    /// the thing as the arena draws it, size pixels high, and as wide as
+    /// it needs
+    static QPixmap legendIcon(Legend thing, int size);
 
 signals:
     void gameOver(int score, int despiked, int escaped, int validRemoved,

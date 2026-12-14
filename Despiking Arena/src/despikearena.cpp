@@ -29,6 +29,7 @@
 #include "tilt.h"
 
 #include <QFontDatabase>
+#include <QHash>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -409,7 +410,7 @@ const QStringList& rimePops()
         QStringLiteral("SNOW CAP REMOVED!"),
         QStringLiteral("BRRR… CRACK!"),
         QStringLiteral("STILL ANGRY!"),
-        QStringLiteral("NAKED DEMON!"),
+        QStringLiteral("NAKED EVIL SPIKE!"),
         QStringLiteral("ARMOUR DOWN!"),
         QStringLiteral("ONCE MORE, WITH FEELING!")
     };
@@ -510,18 +511,18 @@ const QStringList& nukePops()
         QStringLiteral("SCORCHED DATA!"),
         QStringLiteral("THE BIG RED BUTTON!"),
         QStringLiteral("CTRL-A, DELETE!"),
-        QStringLiteral("EVERY DEMON, ONE FLAG!"),
+        QStringLiteral("EVERY EVIL SPIKE, ONE FLAG!"),
         QStringLiteral("REVIEWER 2 SURRENDERS!"),
         QStringLiteral("FLAGGED INTO OBLIVION!"),
         QStringLiteral("ALL CLEAR!"),
-        QStringLiteral("A NIGHT-TIME FILTER FOR DEMONS!"),
+        QStringLiteral("A NIGHT-TIME FILTER FOR EVIL SPIKES!"),
         QStringLiteral("PURGE!"),
         QStringLiteral("MAXIMUM FLAGGING!"),
         QStringLiteral("SCREEN WIPE!"),
         QStringLiteral("QC LEVEL 9000!"),
         QStringLiteral("NOT A SPIKE LEFT!"),
         QStringLiteral("THE NUKE HAS SPOKEN!"),
-        QStringLiteral("DEMONS FLAGGED, STARS SPARED!"),
+        QStringLiteral("EVIL SPIKES FLAGGED, STARS SPARED!"),
         QStringLiteral("CLEAN SWEEP!"),
         QStringLiteral("THE WHOLE WINDOW DESPIKED!"),
         QStringLiteral("GLOBAL MASK APPLIED!"),
@@ -589,7 +590,7 @@ const QStringList& bfgNotReadyPops()
         QStringLiteral("charge it first!"),
         QStringLiteral("BFG offline"),
         QStringLiteral("*fizzle*"),
-        QStringLiteral("keep shooting demons"),
+        QStringLiteral("keep shooting evil spikes"),
         QStringLiteral("the BFG says no"),
         QStringLiteral("low charge!"),
         QStringLiteral("*sad beep*"),
@@ -1299,9 +1300,9 @@ void DespikeArena::paintEnd(QPainter &p) const
         switch (harm)
         {
             case Escaped:
-                return count == 1 ? tr("1 demon got away") : tr("%1 demons got away").arg(count);
+                return count == 1 ? tr("1 evil spike got away") : tr("%1 evil spikes got away").arg(count);
             case IcedEscaped:
-                return count == 1 ? tr("1 iced demon got away") : tr("%1 iced demons got away").arg(count);
+                return count == 1 ? tr("1 iced evil spike got away") : tr("%1 iced evil spikes got away").arg(count);
             default:
                 return count == 1 ? tr("1 -9999 gap scrolled off unfilled")
                                   : tr("%1 -9999 gaps scrolled off unfilled").arg(count);
@@ -1312,9 +1313,9 @@ void DespikeArena::paintEnd(QPainter &p) const
     {
         say(tr("Your health ran out."), QColor(235, 235, 235));
         if (lastHarm_ == Escaped)
-            say(tr("The last blow: a demon got away (\u2212%1).").arg(ESCAPE_DAMAGE), DANGER);
+            say(tr("The last blow: an evil spike got away (\u2212%1).").arg(ESCAPE_DAMAGE), DANGER);
         else if (lastHarm_ == IcedEscaped)
-            say(tr("The last blow: an iced demon got away (\u2212%1).").arg(RIME_ESCAPE_DAMAGE), DANGER);
+            say(tr("The last blow: an iced evil spike got away (\u2212%1).").arg(RIME_ESCAPE_DAMAGE), DANGER);
         else if (lastHarm_ == GapLost)
             say(tr("The last blow: a -9999 gap scrolled off unfilled (\u2212%1).").arg(GAP_DAMAGE), DANGER);
     }
@@ -1344,9 +1345,9 @@ void DespikeArena::paintEnd(QPainter &p) const
     {
         QString tip;
         if (worst == Escaped)
-            tip = tr("Tip: shoot each demon before it floats off the top or out on the left.");
+            tip = tr("Tip: shoot each evil spike before it floats off the top or out on the left.");
         else if (worst == IcedEscaped)
-            tip = tr("Tip: the iced demons take two hits and cost the most when they get away; shoot them first.");
+            tip = tr("Tip: the iced evil spikes take two hits and cost the most when they get away; shoot them first.");
         else
             tip = tr("Tip: keep clicking a -9999 gap until it is filled, before it scrolls away.");
         say(tip, AMBER);
@@ -1950,7 +1951,7 @@ void DespikeArena::paintEvent(QPaintEvent *event)
         const qreal lineHeight = p.fontMetrics().height() + 2;
         const QRectF lines = plot.adjusted(0, plot.height() / 2 - 10, 0, 0);
         const QList<QPair<QColor, QString>> legendLines {
-            { QColor(230, 70, 60), tr("Demons: shoot them (the iced ones take two)") },
+            { QColor(230, 70, 60), tr("Evil spikes: shoot them (the iced ones take two)") },
             { STAR_BLUE, tr("★ Stars: valid data, leave them alone") },
             { AMMO_GREEN, tr("▼ Downward spikes: grab them to reload") },
             { DANGER, tr("-9999 Drop-outs: click them until they are filled in") },
@@ -2416,4 +2417,125 @@ void DespikeArena::paintHud(QPainter &p) const
     p.setPen(AMBER);
     p.drawText(text, Qt::AlignVCenter | Qt::AlignRight,
                QStringLiteral("0:%1").arg(remaining, 2, 10, QLatin1Char('0')));
+}
+
+//> Each thing is drawn alone on a quiet stretch of the plot, on an arena
+//> that is never shown, and cut out around it. All are made at once, on
+//> the first call.
+QPixmap DespikeArena::legendIcon(Legend thing, int size)
+{
+    static QHash<qint64, QPixmap> made;
+    auto keyOf = [size](Legend t) { return static_cast<qint64>(t) * 100000 + size; };
+    if (made.contains(keyOf(thing)))
+        return made.value(keyOf(thing));
+
+    DespikeArena arena;
+    arena.setAttribute(Qt::WA_DontShowOnScreen);
+    arena.resize(qRound(VIEW_WIDTH), qRound(VIEW_HEIGHT));
+    const QRectF plot = arena.plotRect();
+    const auto samples = static_cast<int>(std::ceil(plot.width() / STEP_PX)) + 2;
+    for (int i = 0; i < samples; ++i)
+        arena.series_.append(0.5 * std::sin(i * 0.11) + 0.2 * std::sin(i * 0.53));
+    arena.state_ = State::Running;
+    const qreal x = plot.center().x();
+
+    for (Legend t : { Legend::Spike, Legend::IcedSpike, Legend::Ammo, Legend::Gap,
+                      Legend::Supplies, Legend::Bfg, Legend::Rotor, Legend::Star })
+    {
+        arena.spikes_.clear();
+        arena.ammoSpikes_.clear();
+        arena.dropouts_.clear();
+        arena.powerUps_.clear();
+        arena.stars_.clear();
+        arena.hasRotor_ = false;
+        arena.bfgCharge_ = 0.0;
+
+        // the part of the plot to keep, and how wide the picture is for its height
+        QRectF keep;
+        qreal aspect = 1.0;
+        switch (t)
+        {
+            case Legend::Spike:
+            case Legend::IcedSpike:
+            {
+                const Spike spike { t == Legend::Spike ? Spike::Kind::Plain : Spike::Kind::Rimed,
+                                    x, 0.16, 1.0, 10.0, 0.3, t == Legend::Spike ? 1 : 2 };
+                arena.spikes_ = { spike };
+                const QPointF base(x, arena.seriesY(x));
+                const QPointF head = arena.headPos(spike);
+                const qreal half = (base.y() - head.y()) / 2.0 + HEAD_RADIUS * 1.8 + 2.0;
+                keep = QRectF(x - half, (base.y() + head.y()) / 2.0 - HEAD_RADIUS * 0.8 - half,
+                              2 * half, 2 * half);
+                break;
+            }
+            case Legend::Ammo:
+            {
+                const AmmoSpike ammo { x, 0.16, 1.0 };
+                arena.ammoSpikes_ = { ammo };
+                const QPointF base(x, arena.seriesY(x));
+                const QPointF box = arena.boxPos(ammo);
+                const qreal half = (box.y() - base.y()) / 2.0 + 12.0;
+                keep = QRectF(x - half, (base.y() + box.y()) / 2.0 - half, 2 * half, 2 * half);
+                break;
+            }
+            case Legend::Gap:
+            {
+                // its -9999, and the top of its band with the line broken
+                const Dropout dropout { x - 24.0, 48.0, 0.0, 1.0 };
+                arena.dropouts_ = { dropout };
+                const QRectF rest = arena.gapRect(dropout);
+                const qreal high = 46.0;
+                aspect = 1.6;
+                keep = QRectF(rest.center().x() - aspect * high / 2.0, rest.top() - 24.0,
+                              aspect * high, high);
+                break;
+            }
+            case Legend::Supplies:
+            {
+                // two of them, side by side
+                const PowerUp first { PowerUp::Kind::Quad, x - 19.0, 0.72, 0.5 };
+                const PowerUp second { PowerUp::Kind::Rocket, x + 19.0, 0.72, 0.5 };
+                arena.powerUps_ = { first, second };
+                const QPointF at = (arena.powerUpPos(first) + arena.powerUpPos(second)) / 2.0;
+                aspect = 2.0;
+                keep = QRectF(at.x() - 38.0, at.y() - 19.0, 76.0, 38.0);
+                break;
+            }
+            case Legend::Bfg:
+            {
+                // the gauge, nearly full
+                arena.bfgCharge_ = 0.75;
+                const QRectF gauge(plot.right() - 120.0, plot.bottom() - 24.0, 110.0, 14.0);
+                aspect = 2.4;
+                const qreal high = (gauge.width() + 16.0) / aspect;
+                keep = QRectF(gauge.left() - 8.0, plot.bottom() - high, gauge.width() + 16.0, high);
+                break;
+            }
+            case Legend::Rotor:
+            {
+                arena.hasRotor_ = true;
+                arena.rotorX_ = x;
+                arena.rotorAge_ = 0.3;
+                const QPointF c = arena.rotorPos();
+                const qreal half = ROTOR_RADIUS + 3.0;
+                keep = QRectF(c.x() - half, c.y() - half, 2 * half, 2 * half);
+                break;
+            }
+            case Legend::Star:
+            {
+                arena.stars_ = { Star { x, 1.0 } };
+                const QPointF at(x, arena.seriesY(x));
+                keep = QRectF(at.x() - 16.0, at.y() - 16.0, 32.0, 32.0);
+                break;
+            }
+        }
+        QPixmap shot(arena.size());
+        shot.fill(Qt::black);
+        arena.render(&shot);
+        const QPixmap picture = shot.copy(keep.toAlignedRect())
+                                    .scaled(qRound(aspect * size), size, Qt::IgnoreAspectRatio,
+                                            Qt::SmoothTransformation);
+        made.insert(keyOf(t), picture);
+    }
+    return made.value(keyOf(thing));
 }
