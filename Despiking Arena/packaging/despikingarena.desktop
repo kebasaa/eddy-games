@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Despiking Arena
+GenericName=Shooting game
+Comment=Shoot the evil spikes out of your w' series
+Exec=despikingarena
+Icon=despikingarena
+Terminal=false
+Categories=Game;ActionGame;

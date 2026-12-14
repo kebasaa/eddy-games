@@ -1,6 +1,7 @@
 <!DOCTYPE RCC><RCC version="1.0">
     <qresource prefix="/">
         <file>style.qss</file>
+        <file alias="app.png">packaging/fluxrun.png</file>
     </qresource>
     <qresource prefix="/icons">
         <file alias="figure">img/figure.png</file>

@@ -22,6 +22,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QIcon>
 #include <QPalette>
 #include <QScreen>
 #include <QStyleFactory>
@@ -96,6 +97,7 @@ int main(int argc, char *argv[])
     QApplication::setApplicationName(QStringLiteral("Despiking Arena"));
     QApplication::setApplicationVersion(QStringLiteral(APP_VERSION));
     QApplication::setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+    QApplication::setWindowIcon(QIcon(QStringLiteral(":/app.png")));
     QApplication::setPalette(darkPalette());
     scaleFont(app);
 

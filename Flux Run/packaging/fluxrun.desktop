@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Flux Run
+GenericName=Platform game
+Comment=Run across a week of eddy covariance data to the flux tower
+Exec=fluxrun
+Icon=fluxrun
+Terminal=false
+Categories=Game;ArcadeGame;

@@ -58,9 +58,67 @@ target_compile_definitions(FluxRun PRIVATE MA_NO_ENCODING MA_NO_FLAC)
 set_source_files_properties(src/miniaudio_impl.c PROPERTIES COMPILE_OPTIONS "-w")
 
 # the music and the effects sit beside the exe, as in the portable folder
+# (in a macOS app bundle, in its Resources)
+if(APPLE)
+    set(ASSETS_DESTINATION "$<TARGET_BUNDLE_CONTENT_DIR:FluxRun>/Resources/assets")
+else()
+    set(ASSETS_DESTINATION "$<TARGET_FILE_DIR:FluxRun>/assets")
+endif()
 add_custom_command(TARGET FluxRun POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
-            "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:FluxRun>/assets")
+            "${CMAKE_CURRENT_SOURCE_DIR}/assets" "${ASSETS_DESTINATION}")
+
+# the icon, on the exe on Windows
+if(WIN32)
+    target_sources(FluxRun PRIVATE packaging/fluxrun.rc)
+endif()
+
+# installing and packaging: a macOS app bundle, and on Linux the usual
+# places under the prefix, packed into a .deb or an .rpm by CPack. The
+# game finds its sounds in ../Resources/assets or ../share/fluxrun/assets.
+if(APPLE)
+    set_target_properties(FluxRun PROPERTIES
+        MACOSX_BUNDLE TRUE
+        MACOSX_BUNDLE_BUNDLE_NAME "Flux Run"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.kebasaa.fluxrun"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${GAME_VERSION}"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${GAME_VERSION}"
+        MACOSX_BUNDLE_ICON_FILE fluxrun.icns)
+    set_source_files_properties(packaging/fluxrun.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    target_sources(FluxRun PRIVATE packaging/fluxrun.icns)
+    install(TARGETS FluxRun BUNDLE DESTINATION .)
+elseif(UNIX)
+    include(GNUInstallDirs)
+    set_target_properties(FluxRun PROPERTIES OUTPUT_NAME fluxrun)
+    install(TARGETS FluxRun RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(DIRECTORY assets/ DESTINATION ${CMAKE_INSTALL_DATADIR}/fluxrun/assets)
+    install(FILES packaging/fluxrun.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    install(FILES packaging/fluxrun.png DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps)
+    install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/fluxrun)
+    install(FILES third_party/miniaudio/LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/fluxrun
+            RENAME miniaudio-LICENSE)
+
+    set(CPACK_PACKAGE_NAME fluxrun)
+    # a pre-release (1.1.0-rc1) as packages want it: 1.1.0~rc1, before 1.1.0
+    string(REPLACE "-" "~" PACKAGE_VERSION "${GAME_VERSION}")
+    set(CPACK_PACKAGE_VERSION "${PACKAGE_VERSION}")
+    set(CPACK_PACKAGE_VENDOR "kebasaa")
+    set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Flux Run: a run across a week of eddy covariance data at the Swiss FluxNet sites")
+    set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/kebasaa/eddy-games")
+    set(CPACK_PACKAGE_CONTACT "kebasaa <https://github.com/kebasaa/eddy-games>")
+    set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
+    set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+    set(CPACK_DEBIAN_PACKAGE_SECTION games)
+    set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+    set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
+    set(CPACK_RPM_PACKAGE_LICENSE "GPL-3.0-or-later")
+    set(CPACK_RPM_PACKAGE_GROUP "Amusements/Games")
+    # folders the system already owns
+    set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
+        /usr/share/applications /usr/share/icons /usr/share/icons/hicolor
+        /usr/share/icons/hicolor/256x256 /usr/share/icons/hicolor/256x256/apps /usr/share/doc)
+    include(CPack)
+endif()
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(FluxRun PRIVATE -Wall -Wextra)

@@ -1,0 +1,217 @@
+# Builds and tests both games on Windows, macOS, Ubuntu and Fedora, on every
+# push and pull request. A tag v<version> (git tag v1.1.0, then
+# git push origin v1.1.0) also makes a GitHub release of that version with
+# eight files: a Windows installer, a macOS disk image, an Ubuntu .deb and
+# a Fedora .rpm of each game. The games look for that release at start and
+# offer it. A tag with a hyphen (v1.1.0-rc1) makes a pre-release, which
+# the games do not offer.
+
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  QT_VERSION: '6.8.3'
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v=1.0.0; fi
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_mingw
+          tools: tools_mingw1310
+          cache: true
+
+      - name: Build the portable folders
+        shell: pwsh
+        run: |
+          $mingw = Join-Path $env:IQTA_TOOLS 'mingw1310_64\bin'
+          .\build_fluxrun.ps1 -QtBin "$env:QT_ROOT_DIR\bin" -GuiMinGwBin $mingw -Version $env:VERSION
+          .\build_despiking_arena.ps1 -QtBin "$env:QT_ROOT_DIR\bin" -GuiMinGwBin $mingw -Version $env:VERSION
+
+      - name: Test
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:QT_ROOT_DIR\bin;$(Join-Path $env:IQTA_TOOLS 'mingw1310_64\bin');$env:PATH"
+          foreach ($game in 'Flux Run', 'Despiking Arena') {
+            $build = "build-test/$($game -replace ' ', '')"
+            cmake -S $game -B $build -G 'MinGW Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            cmake --build $build --parallel
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            ctest --test-dir $build --output-on-failure
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
+      - name: Installers
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $iscc) { throw 'Inno Setup was not found' }
+          foreach ($script in 'fluxrun', 'despikingarena') {
+            & $iscc "/DAppVersion=$env:VERSION" "installer\$script.iss"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          Get-ChildItem dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*.exe
+          retention-days: 14
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v=1.0.0; fi
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          cache: true
+
+      - name: Build, test and pack
+        run: |
+          mkdir -p dist
+          for game in "Flux Run:FluxRun" "Despiking Arena:DespikingArena"; do
+            dir="${game%%:*}"; app="${game##*:}"; build="build/$app"
+            cmake -S "$dir" -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+                  -DGAME_VERSION="$VERSION" -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+                  -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
+            cmake --build "$build" --parallel
+            QT_QPA_PLATFORM=offscreen ctest --test-dir "$build" --output-on-failure
+            macdeployqt "$build/$app.app"
+            # the app and a link to Applications, to drag it onto
+            stage="build/stage-$app"
+            mkdir -p "$stage"
+            cp -R "$build/$app.app" "$stage/$dir.app"
+            ln -s /Applications "$stage/Applications"
+            cp "$dir/LICENSE" "$stage/LICENSE (GPL-3.0).txt"
+            # hdiutil is sometimes busy on the runners: a few tries
+            for try in 1 2 3; do
+              hdiutil create -volname "$dir" -srcfolder "$stage" -ov -format UDZO "dist/$app-$VERSION-macOS.dmg" && break
+              sleep 10
+            done
+            test -f "dist/$app-$VERSION-macOS.dmg"
+          done
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*.dmg
+          retention-days: 14
+
+  ubuntu:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v=1.0.0; fi
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+
+      - name: Ubuntu's own Qt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake g++ make dpkg-dev file \
+            qt6-base-dev qt6-base-dev-tools qt6-qpa-plugins libgl-dev
+
+      - name: Build, test and pack
+        run: |
+          mkdir -p dist
+          for game in "Flux Run:fluxrun" "Despiking Arena:despikingarena"; do
+            dir="${game%%:*}"; name="${game##*:}"; build="build/$name"
+            cmake -S "$dir" -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DGAME_VERSION="$VERSION"
+            cmake --build "$build" --parallel
+            QT_QPA_PLATFORM=offscreen ctest --test-dir "$build" --output-on-failure
+            (cd "$build" && cpack -G DEB)
+            mv "$build"/*.deb "dist/${name}_${VERSION}_ubuntu-24.04_amd64.deb"
+          done
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu
+          path: dist/*.deb
+          retention-days: 14
+
+  fedora:
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - name: Fedora's own Qt
+        run: dnf install -y git cmake gcc-c++ make rpm-build qt6-qtbase-devel qt6-qtbase-gui
+
+      - uses: actions/checkout@v4
+
+      - name: Version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v=1.0.0; fi
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+
+      - name: Build, test and pack
+        shell: bash
+        run: |
+          mkdir -p dist
+          fedora=$(rpm -E %fedora)
+          for game in "Flux Run:fluxrun" "Despiking Arena:despikingarena"; do
+            dir="${game%%:*}"; name="${game##*:}"; build="build/$name"
+            cmake -S "$dir" -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DGAME_VERSION="$VERSION"
+            cmake --build "$build" --parallel
+            QT_QPA_PLATFORM=offscreen ctest --test-dir "$build" --output-on-failure
+            (cd "$build" && cpack -G RPM)
+            mv "$build"/*.rpm "dist/${name}-${VERSION}.fc${fedora}.x86_64.rpm"
+          done
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fedora
+          path: dist/*.rpm
+          retention-days: 14
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos, ubuntu, fedora]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          generate_release_notes: true
