@@ -36,6 +36,7 @@
 
 class FakeLoading;
 class HowToBox;
+class PlayerPicker;
 class QButtonGroup;
 class QComboBox;
 class ScoreBox;
@@ -673,7 +674,7 @@ private:
     QPushButton* next_;
 
     ScoreBoard board_;
-    QComboBox* player_;
+    PlayerPicker* player_;
     QButtonGroup* runners_;
     QList<QPushButton*> runnerButtons_;
     QComboBox* siteBox_;

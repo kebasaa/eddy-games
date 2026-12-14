@@ -57,6 +57,8 @@
 #include <QtMath>
 #include <QVBoxLayout>
 
+#include "playerpicker.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -8614,7 +8616,7 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     again_(makeButton(tr("Play again"))),
     next_(makeButton(tr("Next level"))),
     board_(QDir(ScoreBoard::dataDir(QStringLiteral("Flux Run"))).filePath(QStringLiteral("scores.json"))),
-    player_(new QComboBox),
+    player_(new PlayerPicker),
     runners_(new QButtonGroup(this)),
     siteBox_(new QComboBox),
     continue_(makeButton()),
@@ -8643,16 +8645,14 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     //> Who is playing: a name typed in, or picked from those who played
     //> before (the most recent first), and which runner they run as.
     board_.load();
-    player_->setEditable(true);
-    player_->setInsertPolicy(QComboBox::NoInsert);
-    player_->setMinimumContentsLength(ScoreBoard::MAX_NAME);
-    player_->addItems(board_.playerNames());
-    player_->lineEdit()->setMaxLength(ScoreBoard::MAX_NAME);
-    player_->lineEdit()->setPlaceholderText(tr("Type your name"));
-    connect(player_, &QComboBox::currentTextChanged, this, &FluxRunnerPanel::choosePlayer);
-    auto playerLabel = makeText(tr("Player:"));
-    playerLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
-    auto playerRow = centredRow({ playerLabel, player_ });
+    player_->setPlayers(board_.playerNames());
+    connect(player_, &PlayerPicker::nameChanged, this, &FluxRunnerPanel::choosePlayer);
+    connect(player_, &PlayerPicker::submitted, this, [this]()
+    {
+        if (startButton_->isVisible() && startButton_->isEnabled())
+            launch();
+    });
+    auto playerRow = centredRow({ player_ });
 
     const int portrait = 3 * fontMetrics().height();
     QList<QWidget*> runnerRowWidgets;
@@ -8762,9 +8762,9 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     showHowTo();
     reset();
     // the last one to play, ready to go again
-    if (player_->count() > 0)
-        player_->setCurrentIndex(0);
-    choosePlayer(player_->currentText());
+    if (!player_->players().isEmpty())
+        player_->setName(player_->players().first());
+    choosePlayer(player_->name());
 }
 
 bool FluxRunnerPanel::atIntro() const
@@ -8802,7 +8802,9 @@ void FluxRunnerPanel::reset()
     startButton_->setVisible(true);
     setChoicesEnabled(true);
     scores_->setEntries(board_.top(10));
-    choosePlayer(player_->currentText());
+    // with whoever has played since
+    player_->setPlayers(board_.playerNames());
+    choosePlayer(player_->name());
     // Space or Enter starts the run; once shown, as a hidden button takes no focus
     QTimer::singleShot(0, startButton_, [this]() { startButton_->setFocus(Qt::OtherFocusReason); });
 }
@@ -8964,7 +8966,7 @@ void FluxRunnerPanel::setChoicesEnabled(bool enabled)
 
 QString FluxRunnerPanel::playerName() const
 {
-    return ScoreBoard::normalise(player_->currentText());
+    return ScoreBoard::normalise(player_->name());
 }
 
 // a name typed or picked: that player's runner, and their run to carry on

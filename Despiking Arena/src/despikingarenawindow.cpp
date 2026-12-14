@@ -48,6 +48,7 @@
 #include "settingsdialog.h"
 #include "scorebox.h"
 #include "howtobox.h"
+#include "playerpicker.h"
 
 using namespace EggUi;
 
@@ -765,7 +766,7 @@ DespikingArenaWindow::DespikingArenaWindow(QWidget *parent) :
     tag_(makeText()),
     controlsText_(new HowToBox),
     board_(QDir(ScoreBoard::dataDir(QStringLiteral("Despiking Arena"))).filePath(QStringLiteral("scores.json"))),
-    player_(new QComboBox),
+    player_(new PlayerPicker),
     scores_(new ScoreBox),
     dataLine_(makeText())
 {
@@ -786,16 +787,14 @@ DespikingArenaWindow::DespikingArenaWindow(QWidget *parent) :
     //> Who is playing: a name typed in, or picked from those who played
     //> before, the most recent first.
     board_.load();
-    player_->setEditable(true);
-    player_->setInsertPolicy(QComboBox::NoInsert);
-    player_->setMinimumContentsLength(ScoreBoard::MAX_NAME);
-    player_->addItems(board_.playerNames());
-    player_->lineEdit()->setMaxLength(ScoreBoard::MAX_NAME);
-    player_->lineEdit()->setPlaceholderText(tr("Type your name"));
-    connect(player_, &QComboBox::currentTextChanged, this, &DespikingArenaWindow::choosePlayer);
-    auto playerLabel = makeText(tr("Player:"));
-    playerLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
-    auto playerRow = centredRow({ playerLabel, player_ });
+    player_->setPlayers(board_.playerNames());
+    connect(player_, &PlayerPicker::nameChanged, this, &DespikingArenaWindow::choosePlayer);
+    connect(player_, &PlayerPicker::submitted, this, [this]()
+    {
+        if (atIntro() && launchButton_->isEnabled())
+            launch();
+    });
+    auto playerRow = centredRow({ player_ });
 
     auto settings = makeButton(tr("Settings"));
     connect(settings, &QPushButton::clicked, this, &DespikingArenaWindow::openSettings);
@@ -893,9 +892,9 @@ DespikingArenaWindow::DespikingArenaWindow(QWidget *parent) :
     showHowTo();
     reset();
     // the last one to play, ready to go again
-    if (player_->count() > 0)
-        player_->setCurrentIndex(0);
-    choosePlayer(player_->currentText());
+    if (!player_->players().isEmpty())
+        player_->setName(player_->players().first());
+    choosePlayer(player_->name());
 }
 
 QIcon DespikingArenaWindow::appIcon()
@@ -991,7 +990,9 @@ void DespikingArenaWindow::reset()
     controlsText_->setVisible(true);
     player_->setEnabled(true);
     scores_->setEntries(board_.top(10));
-    choosePlayer(player_->currentText());
+    // with whoever has played since
+    player_->setPlayers(board_.playerNames());
+    choosePlayer(player_->name());
     // Space or Enter launches the arena; once shown, as a hidden button takes no focus
     QTimer::singleShot(0, launchButton_, [this]() { launchButton_->setFocus(Qt::OtherFocusReason); });
 }
@@ -1078,7 +1079,7 @@ void DespikingArenaWindow::showHowTo()
 
 QString DespikingArenaWindow::playerName() const
 {
-    return ScoreBoard::normalise(player_->currentText());
+    return ScoreBoard::normalise(player_->name());
 }
 
 // a round needs a name to go on the board under

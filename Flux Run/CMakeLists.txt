@@ -25,6 +25,8 @@ qt_add_executable(FluxRun WIN32
     src/miniaudio_impl.c
     src/howtobox.cpp
     src/howtobox.h
+    src/playerpicker.cpp
+    src/playerpicker.h
     src/scorebox.cpp
     src/scorebox.h
     src/scoreboard.cpp
@@ -77,6 +79,13 @@ if(BUILD_TESTING)
     add_test(NAME tst_rawdata COMMAND tst_rawdata)
     set_tests_properties(tst_rawdata PROPERTIES TIMEOUT 300)
 
+    qt_add_executable(tst_playerpicker tests/tst_playerpicker.cpp src/playerpicker.cpp src/scoreboard.cpp)
+    target_include_directories(tst_playerpicker PRIVATE src)
+    target_link_libraries(tst_playerpicker PRIVATE Qt6::Widgets Qt6::Test)
+    add_test(NAME tst_playerpicker COMMAND tst_playerpicker)
+    set_tests_properties(tst_playerpicker PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+
     # the level tests need the game itself, though no window
     qt_add_executable(tst_levels
         tests/tst_levels.cpp
@@ -84,6 +93,7 @@ if(BUILD_TESTING)
         src/eastereggwidgets.cpp
         src/gameaudio.cpp
         src/howtobox.cpp
+        src/playerpicker.cpp
         src/scorebox.cpp
         src/scoreboard.cpp
         src/gamedata.cpp

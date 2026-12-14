@@ -29,6 +29,7 @@
 class DespikeArena;
 class FakeLoading;
 class HowToBox;
+class PlayerPicker;
 class QComboBox;
 class QLabel;
 class ScoreBox;
@@ -89,7 +90,7 @@ private:
     HowToBox* controlsText_;
 
     ScoreBoard board_;
-    QComboBox* player_;
+    PlayerPicker* player_;
     ScoreBox* scores_;
     QLabel* dataLine_;
 };
