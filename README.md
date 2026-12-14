@@ -37,7 +37,7 @@ Each game looks for a newer release when it starts, and asks before doing anythi
 
 ## Releases
 
-Releases are made by GitHub (`.github/workflows/build.yml`), which runs only when a version tag is pushed, not on ordinary pushes or pull requests. To make a release, tag the commit with its version and push the tag:
+Releases are made by GitHub (`.github/workflows/build.yml`), which runs only when a version tag is pushed, not on ordinary pushes or pull requests. To make a release, first give the changes their heading in `CHANGELOG.md`, `## 1.1.0 – <date>` (the release's text on GitHub is that section). Then tag the commit with its version and push the tag:
 
 ```powershell
 git tag v1.0.0
