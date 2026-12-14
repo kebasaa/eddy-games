@@ -23,12 +23,15 @@
 
 #include <QFrame>
 #include <QList>
+#include <QPixmap>
 
 class QGridLayout;
 
 /// The "How to play" box on the menus: a title, the goal, then one line
 /// per action (what to do on the right), and a footer with the keys that
-/// always work. Its look comes from the style sheet (QFrame#howTo).
+/// always work. Rows with a picture of the thing go two to a line, the
+/// picture on the left of its words. Its look comes from the style sheet
+/// (QFrame#howTo).
 class HowToBox : public QFrame
 {
     Q_OBJECT
@@ -37,7 +40,11 @@ public:
     {
         QString action;
         QString how;
+        QPixmap icon {};    // the thing as the game draws it, or none
     };
+
+    /// how tall the pictures on the left are drawn, in pixels
+    int iconSize() const;
 
     explicit HowToBox(QWidget* parent = nullptr);
 

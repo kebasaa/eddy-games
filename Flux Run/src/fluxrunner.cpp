@@ -3535,6 +3535,8 @@ qreal FluxRunner::hourAt(qreal x) const
 
 qreal FluxRunner::nightAt(qreal x) const
 {
+    if (daylight_)
+        return 0.0;
     return std::clamp(0.4 - 3.0 * sunElevation(hourAt(x)), 0.0, 1.0);
 }
 
@@ -5979,7 +5981,7 @@ void FluxRunner::paintEvent(QPaintEvent *event)
 
     // the world, at a whole-pixel offset so nothing shimmers
     p.save();
-    p.translate(-std::round(cameraX_), 0.0);
+    p.translate(-std::round(cameraX_), pictureLift_);
     paintAtmosphereBack(p);
     paintGround(p);
     paintRover(p);
@@ -8105,42 +8107,223 @@ QPixmap FluxRunner::sitePortrait(int site, int size)
     else
     {
         FluxRunner game;
-        game.setAttribute(Qt::WA_DontShowOnScreen);
-        game.resize(qRound(1.6 * VIEW_HEIGHT), VIEW_HEIGHT);
-        game.setSiteChoice(site);
-        // the site's own scenery, not the one under its canopy
-        for (int tries = 0; tries < 8; ++tries)
-        {
-            game.startRun(0);
-            if (!game.subCanopy_)
-                break;
-        }
-        game.timer_->stop();
-        game.state_ = State::Running;
-        game.pops_.clear();
-        game.banner_.clear();
+        stagePicture(game, site);
         // the brightest stretch of the level
         const qreal levelWidth = game.bars_.size() * BAR_W;
+        const qreal half = game.viewWidth() / 2.0;
         qreal best = LEAD * BAR_W;
         for (qreal x = LEAD * BAR_W; x < levelWidth - game.viewWidth(); x += 4 * BAR_W)
         {
-            if (game.nightAt(x + game.viewWidth() / 2.0) < game.nightAt(best + game.viewWidth() / 2.0))
+            if (game.nightAt(x + half) < game.nightAt(best + half))
                 best = x;
         }
-        game.cameraX_ = best;
-        game.sky_ = mix(DAY_SKY, NIGHT_SKY, game.nightAt(best + game.viewWidth() / 2.0));
-        game.player_.feet = QPointF(-10000.0, 0.0);
-
-        QPixmap shot(game.size());
-        shot.fill(Qt::black);
-        game.render(&shot);
-        const QRect square((game.width() - PLAY_HEIGHT) / 2, 0, PLAY_HEIGHT, PLAY_HEIGHT);
-        portrait = shot.copy(square).scaled(size, size, Qt::IgnoreAspectRatio,
-                                            Qt::SmoothTransformation);
-        game.stop();
+        portrait = game.pictureAround(QPointF(best + half, PLAY_HEIGHT / 2.0), PLAY_HEIGHT / 2.0)
+                       .scaled(size, size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     }
     made.insert(key, portrait);
     return portrait;
+}
+
+void FluxRunner::stagePicture(FluxRunner &game, int site)
+{
+    game.setAttribute(Qt::WA_DontShowOnScreen);
+    game.resize(qRound(1.6 * VIEW_HEIGHT), VIEW_HEIGHT);
+    game.setSiteChoice(site);
+    // the site's own scenery, not the one under its canopy
+    for (int tries = 0; tries < 8; ++tries)
+    {
+        game.startRun(0);
+        if (!game.subCanopy_)
+            break;
+    }
+    game.timer_->stop();
+    game.state_ = State::Running;
+    game.pops_.clear();
+    game.banner_.clear();
+    game.player_.feet = QPointF(-10000.0, 0.0);
+    // a clear day
+    game.daylight_ = true;
+    game.weather_ = 0;
+    game.modifiers_ &= ~unsigned(Hochnebel | StormWeek | PowerCut);
+    game.showers_.clear();
+}
+
+QPixmap FluxRunner::pictureAround(const QPointF &world, qreal half)
+{
+    const qreal levelWidth = bars_.size() * BAR_W;
+    cameraX_ = std::clamp(world.x() - viewWidth() / 2.0, 0.0, std::max(levelWidth - viewWidth(), 0.0));
+    sky_ = mix(DAY_SKY, NIGHT_SKY, nightAt(world.x()));
+    QPixmap shot(size());
+    shot.fill(Qt::black);
+    render(&shot);
+    // in the play area, whole
+    QRectF square(world.x() - cameraX_ - half, world.y() - half, 2.0 * half, 2.0 * half);
+    square.moveTop(std::clamp(square.top(), 0.0, PLAY_HEIGHT - square.height()));
+    return shot.copy(square.toAlignedRect());
+}
+
+//> Each thing is shown on one level of a grassland site in daylight, the
+//> others of its kind cleared away so it stands alone. All are made at
+//> once, on the first call, so the level is built only once.
+QPixmap FluxRunner::legendIcon(Legend thing, int size)
+{
+    static QHash<qint64, QPixmap> made;
+    auto keyOf = [size](Legend t) { return static_cast<qint64>(t) * 100000 + size; };
+    if (made.contains(keyOf(thing)))
+        return made.value(keyOf(thing));
+
+    // a level with the rover on it, if one turns up soon
+    FluxRunner game;
+    for (int tries = 0; tries < 12; ++tries)
+    {
+        stagePicture(game, 3);
+        if (game.hasRover_)
+            break;
+    }
+    const QList<Foe> foes = game.foes_;
+    const QList<Coin> coins = game.coins_;
+    const QList<Block> blocks = game.blocks_;
+    const bool hasRover = game.hasRover_;
+
+    // a flat stretch of ground, for what lies on it
+    QPointF flat(LEAD * BAR_W, PLAY_HEIGHT / 2.0);
+    for (int c = LEAD + 4; c + 4 < game.bars_.size(); ++c)
+    {
+        const Bar& b = game.bars_.at(c);
+        const Bar& next = game.bars_.at(c + 1);
+        if (!b.gap && !b.spike && !b.tube && !next.gap && !next.tube && b.moving < 0
+            && std::abs(b.top - next.top) < 3.0)
+        {
+            flat = QPointF(c * BAR_W + BAR_W, b.top);
+            break;
+        }
+    }
+    auto lying = [&flat](Item kind) {
+        return Pickup { kind, { flat, QPointF(), 8.0, 16.0, true }, 100.0, 1, HatStyle::Cowboy };
+    };
+
+    for (Legend t : { Legend::Coin, Legend::Gap, Legend::Foe, Legend::Logger, Legend::Filter,
+                      Legend::HatAndCoffee, Legend::Tube, Legend::Rover, Legend::Tower })
+    {
+        // each alone of its kind, unless it is the one shown
+        game.foes_ = t == Legend::Foe ? foes : QList<Foe>();
+        game.coins_ = t == Legend::Coin ? coins : QList<Coin>();
+        game.blocks_ = t == Legend::Logger ? blocks : QList<Block>();
+        game.hasRover_ = t == Legend::Rover && hasRover;
+        game.roverKeyOn_ = game.hasRover_;
+        game.pickups_.clear();
+
+        QPointF at = flat;
+        qreal half = 24.0;
+        QPixmap picture;
+        switch (t)
+        {
+            case Legend::Coin:
+                for (const Coin& coin : std::as_const(game.coins_))
+                {
+                    if (!coin.taken)
+                    {
+                        at = coin.pos;
+                        break;
+                    }
+                }
+                // facing us, mid-spin
+                game.clockTime_ = -at.x() * 0.05 / 4.0;
+                half = 16.0;
+                break;
+            case Legend::Gap:
+                for (int c = LEAD; c < game.bars_.size(); ++c)
+                {
+                    if (!game.bars_.at(c).gap)
+                        continue;
+                    int end = c;
+                    while (end + 1 < game.bars_.size() && game.bars_.at(end + 1).gap)
+                        ++end;
+                    // its walls, and the -9999 at the bottom
+                    at = QPointF((c + end + 1) / 2.0 * BAR_W, FLOOR - 36.0);
+                    half = std::max(0.7 * (end - c + 1) * BAR_W, 40.0);
+                    break;
+                }
+                break;
+            case Legend::Foe:
+            {
+                // a reviewer if there is one, or else the first foe
+                const Foe* shown = nullptr;
+                for (Foe& foe : game.foes_)
+                {
+                    foe.alive = foe.active = true;
+                    foe.defeated = false;
+                    if (!shown || (shown->kind != FoeKind::Reviewer && foe.kind == FoeKind::Reviewer))
+                        shown = &foe;
+                }
+                if (shown)
+                {
+                    at = shown->body.feet - QPointF(0.0, shown->body.height / 2.0);
+                    half = std::max(20.0, 0.8 * shown->body.height);
+                }
+                game.clockTime_ = 0.0;
+                break;
+            }
+            case Legend::Logger:
+                for (const Block& block : std::as_const(game.blocks_))
+                {
+                    if (!block.used)
+                    {
+                        at = QPointF(block.column * BAR_W + BLOCK / 2.0, block.bottom - BLOCK / 2.0);
+                        break;
+                    }
+                }
+                half = 18.0;
+                break;
+            case Legend::Filter:
+                game.pickups_ = { lying(Item::Filter) };
+                at.ry() -= 10.0;
+                half = 15.0;
+                break;
+            case Legend::HatAndCoffee:
+            {
+                // two in one: the hat, then the coffee
+                picture = QPixmap(2 * size, size);
+                picture.fill(Qt::transparent);
+                QPainter p(&picture);
+                p.setRenderHint(QPainter::SmoothPixmapTransform);
+                for (int i = 0; i < 2; ++i)
+                {
+                    game.pickups_ = { lying(i == 0 ? Item::Hat : Item::Coffee) };
+                    p.drawPixmap(QRect(i * size, 0, size, size),
+                                 game.pictureAround(flat - QPointF(0.0, 9.0), 15.0));
+                }
+                break;
+            }
+            case Legend::Tube:
+                if (!game.tubes_.isEmpty())
+                {
+                    const int column = game.tubes_.first().column;
+                    at = QPointF(column * BAR_W + BAR_W, game.bars_.at(column).top - 8.0);
+                }
+                half = 24.0;
+                break;
+            case Legend::Rover:
+                if (game.hasRover_)
+                    at = QPointF(game.rover_.x, game.rover_.ground - 20.0);
+                half = 36.0;
+                break;
+            case Legend::Tower:
+            {
+                // its top, with the flag: the world drawn lower to bring it in sight
+                const qreal top = game.bars_.at(game.towerColumn_).top - 250.0;
+                game.pictureLift_ = 90.0 - top;
+                at = QPointF(game.towerColumn_ * BAR_W + BAR_W / 2.0 - 4.0, 90.0 + 20.0);
+                half = 42.0;
+                break;
+            }
+        }
+        if (picture.isNull())
+            picture = game.pictureAround(at, half).scaled(size, size, Qt::IgnoreAspectRatio,
+                                                          Qt::SmoothTransformation);
+        made.insert(keyOf(t), picture);
+    }
+    return made.value(keyOf(thing));
 }
 
 // the hat a logger holds: any style but the last one worn
@@ -8774,10 +8957,11 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
         picture.setDevicePixelRatio(dpr);
         button->setIcon(QIcon(picture));
         button->setIconSize(QSize(sitePicture, sitePicture));
-        // a long name on two lines, so the tiles stay narrow
+        // a long name by its last word, so the row fits: Alp Weissenstein is
+        // Weissenstein; the tooltip has it whole
         QString name = site < 0 ? tr("Swiss tour") : FluxRunner::siteName(site);
-        if (name.size() > 10 && name.contains(QLatin1Char(' ')))
-            name.replace(name.indexOf(QLatin1Char(' ')), 1, QLatin1Char('\n'));
+        if (name.size() > 12 && name.contains(QLatin1Char(' ')))
+            name = name.section(QLatin1Char(' '), -1);
         button->setText(name);
         button->setToolTip(site < 0 ? tr("A different site each level")
                                     : FluxRunner::siteLabel(site));
@@ -8833,8 +9017,8 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     columnLayout->addLayout(siteRow);
     auto boxes = new QHBoxLayout;
     boxes->setSpacing(fontMetrics().height());
-    boxes->addWidget(controls_, 3);
-    boxes->addWidget(scores_, 2, Qt::AlignTop);
+    boxes->addWidget(controls_, 2);
+    boxes->addWidget(scores_, 1, Qt::AlignTop);
     columnLayout->addLayout(boxes);
     columnLayout->addLayout(centredRow({ startButton_, continue_, settings, quit }));
     columnLayout->addWidget(bar_);
@@ -9047,24 +9231,40 @@ void FluxRunnerPanel::showResult(const FluxRunner::Result &result)
 
 void FluxRunnerPanel::showHowTo()
 {
-    const QString goal = tr("Run right along a week of data to the flux tower at the end of each "
-                            "level, before the deadline. Collect the ✓ good half-hours, jump on "
-                            "foes to stomp them, and don't fall into the gaps. You have three lives.");
-    const HowToBox::Row loggers { tr("Power-ups"),
-                                  tr("Jump up into a logger from below to knock out "
-                                     "what's inside: half-hours, and now and then a "
-                                     "hat, a filter or a coffee.") };
+    const QString goal = tr("Run along a week of data to the flux tower at the end of each level, "
+                            "before the deadline. Three lives.");
+    // each thing as the game draws it, beside its line
+    const qreal dpr = devicePixelRatioF();
+    const int size = controls_->iconSize();
+    auto icon = [dpr, size](FluxRunner::Legend thing) {
+        QPixmap picture = FluxRunner::legendIcon(thing, qRound(size * dpr));
+        picture.setDevicePixelRatio(dpr);
+        return picture;
+    };
+    using L = FluxRunner::Legend;
     controls_->setContent(tr("How to play"), goal, {
-        { tr("Run"), tr("← → or A D") },
-        { tr("Jump"), tr("Space, ↑ or W. Hold it to jump higher.") },
-        { tr("Crouch"), tr("↓ or S. On a sampling tube, it takes you down the tube.") },
-        loggers,
-        { tr("Throw the filter"), tr("X or Shift, once you have a filter.") },
-        { tr("Drive the rover"), tr("Grab the gold key riding on the rover and land on its "
-                                    "deck: \u2190 \u2192 drive it, over the gaps too. Space or Esc "
-                                    "gets off.") },
-        { tr("Pause"), tr("P or Esc. P or a click carries on; Q or Esc ends the run.") }
-    }, tr("M mutes the sound · F11 window or full screen · Ctrl+Q quits"));
+        { tr("Keys"), tr("← → or A D run · Space, ↑ or W jumps, held for higher · "
+                         "↓ or S crouches") },
+        { tr("✓ half-hours"), tr("Good data: collect them."), icon(L::Coin) },
+        { tr("-9999 gaps"), tr("No data, no ground: jump over them."), icon(L::Gap) },
+        { tr("Foes"), tr("Jump on them to stomp them. Run into one and it hurts."),
+          icon(L::Foe) },
+        { tr("Loggers"), tr("Jump into one from below: out come half-hours, and now and "
+                            "then a hat, a filter or a coffee."),
+          icon(L::Logger) },
+        { tr("Hat, coffee"), tr("A hat takes a hit for you. A coffee makes you invincible "
+                                "for eight seconds."), icon(L::HatAndCoffee) },
+        { tr("Filter"), tr("Takes a hit too. X or Shift throws it at foes."),
+          icon(L::Filter) },
+        { tr("Sampling tube"), tr("↓ or S on top takes you down it and out further on."),
+          icon(L::Tube) },
+        { tr("The rover"), tr("Take the gold key on it and land on its deck: ← → "
+                              "drive, over the gaps too. Space or Esc gets off."),
+          icon(L::Rover) },
+        { tr("Flux tower"), tr("The end of the level: reach it before the deadline."),
+          icon(L::Tower) }
+    }, tr("P or Esc pauses, then Q or Esc ends the run · M mutes the sound · "
+          "F11 window or full screen · Ctrl+Q quits"));
 }
 
 void FluxRunnerPanel::setChoicesEnabled(bool enabled)

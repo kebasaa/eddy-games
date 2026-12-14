@@ -125,6 +125,12 @@ public:
     /// -1, the Swiss tour, four sites with the Swiss cross
     static QPixmap sitePortrait(int site, int size);
 
+    /// what the How to play box shows beside each line
+    enum class Legend { Coin, Gap, Foe, Logger, Filter, HatAndCoffee, Tube, Rover, Tower };
+    /// the thing as the game draws it, on a level of its own, in daylight;
+    /// size pixels high, and as wide as it needs
+    static QPixmap legendIcon(Legend thing, int size);
+
     /// how many sites there are to choose from, and each one's name, and
     /// its name with its code and land cover
     static int siteCount();
@@ -486,6 +492,11 @@ private:
     HatStyle randomHat() const;
     static void paintHat(QPainter& p, HatStyle style, const QPointF& base, bool left,
                          qreal scale = 1.0, qreal tall = 1.0);
+    /// a level of the site on a game never shown, ready to be drawn: in
+    /// daylight, at rest, the runner out of sight
+    static void stagePicture(FluxRunner& game, int site);
+    /// the square, half wide, around a point of the world, as drawn
+    QPixmap pictureAround(const QPointF& world, qreal half);
 
     State state_;
     QTimer* timer_;
@@ -545,6 +556,8 @@ private:
     int siteChoice_ = -1;   // the player's site, or -1 for the tour
     int site_;
     bool subCanopy_ = false;    // at the site's sub-canopy station
+    bool daylight_ = false;     // for the menu's pictures: never night
+    qreal pictureLift_ = 0.0;   // for them too: the world drawn this much lower
     qreal ethX_ = -1.0;         // the ETH building, on the far horizon, or -1
     qreal groundLine_ = 230.0;  // the trace's usual height
     QString siteName_;
