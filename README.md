@@ -37,14 +37,14 @@ Each game looks for a newer release when it starts, and asks before doing anythi
 
 ## Releases
 
-GitHub builds and tests both games on Windows, macOS, Ubuntu and Fedora on every push to `main` and every pull request (`.github/workflows/build.yml`); the installers and packages of each build can be downloaded from the run's page for two weeks. To make a release, tag the commit with its version and push the tag:
+Releases are made by GitHub (`.github/workflows/build.yml`), which runs only when a version tag is pushed, not on ordinary pushes or pull requests. To make a release, tag the commit with its version and push the tag:
 
 ```powershell
 git tag v1.0.0
 git push origin v1.0.0
 ```
 
-The build then makes a GitHub release of that version, with the eight files above, and the games already installed offer it. A tag with a hyphen, such as `v1.1.0-rc1`, makes a pre-release instead, which the games do not offer: a way to try the installers first. The update check needs the repository to be public.
+GitHub then builds and tests both games on Windows, macOS, Ubuntu and Fedora, and makes a GitHub release of that version with the eight files above; the games already installed offer it. If a build or a test fails, there is no release: fix it, delete the tag (`git tag -d v1.0.0` and `git push origin :v1.0.0`) and tag again. A tag with a hyphen, such as `v1.1.0-rc1`, makes a pre-release instead, which the games do not offer: a way to try the installers first.
 
 The Windows installers are made with [Inno Setup](https://jrsoftware.org/isinfo.php) from `installer\fluxrun.iss` and `installer\despikingarena.iss`, out of the portable folders: with Inno Setup installed, `iscc /DAppVersion=1.0.0 installer\fluxrun.iss` puts one in `dist\`. On Linux and macOS, CMake's `install` and CPack make the packages.
 

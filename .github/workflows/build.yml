@@ -1,19 +1,16 @@
-# Builds and tests both games on Windows, macOS, Ubuntu and Fedora, on every
-# push and pull request. A tag v<version> (git tag v1.1.0, then
-# git push origin v1.1.0) also makes a GitHub release of that version with
-# eight files: a Windows installer, a macOS disk image, an Ubuntu .deb and
-# a Fedora .rpm of each game. The games look for that release at start and
+# Runs only for a release: pushing a tag v<version> (git tag v1.1.0, then
+# git push origin v1.1.0) builds and tests both games on Windows, macOS,
+# Ubuntu and Fedora, and makes a GitHub release of that version with eight
+# files: a Windows installer, a macOS disk image, an Ubuntu .deb and a
+# Fedora .rpm of each game. The games look for that release at start and
 # offer it. A tag with a hyphen (v1.1.0-rc1) makes a pre-release, which
-# the games do not offer.
+# the games do not offer. If any build or test fails, there is no release.
 
-name: Build
+name: Release
 
 on:
   push:
-    branches: [main]
     tags: ['v*']
-  pull_request:
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -30,7 +27,7 @@ jobs:
       - name: Version
         shell: bash
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v=1.0.0; fi
+          v="${GITHUB_REF_NAME#v}"
           echo "VERSION=$v" >> "$GITHUB_ENV"
 
       - uses: jurplel/install-qt-action@v4
@@ -87,7 +84,7 @@ jobs:
 
       - name: Version
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v=1.0.0; fi
+          v="${GITHUB_REF_NAME#v}"
           echo "VERSION=$v" >> "$GITHUB_ENV"
 
       - uses: jurplel/install-qt-action@v4
@@ -134,7 +131,7 @@ jobs:
 
       - name: Version
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v=1.0.0; fi
+          v="${GITHUB_REF_NAME#v}"
           echo "VERSION=$v" >> "$GITHUB_ENV"
 
       - name: Ubuntu's own Qt
@@ -174,7 +171,7 @@ jobs:
       - name: Version
         shell: bash
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v=1.0.0; fi
+          v="${GITHUB_REF_NAME#v}"
           echo "VERSION=$v" >> "$GITHUB_ENV"
 
       - name: Build, test and pack
@@ -199,7 +196,6 @@ jobs:
           retention-days: 14
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
     needs: [windows, macos, ubuntu, fedora]
     runs-on: ubuntu-latest
     permissions:
