@@ -30,8 +30,10 @@ permissions:
   contents: read
 
 env:
-  # Qt 6.8 links Apple's AGL, which the macOS 26 SDK no longer has
-  QT_VERSION: '6.11.1'
+  # Qt 6.8 links Apple's AGL, which the macOS 26 SDK no longer has. From
+  # 6.11, Qt keeps each Windows build in a folder of its own, which
+  # aqtinstall 3.3.0 cannot find yet, so 6.10, the newest it can install
+  QT_VERSION: '6.10.3'
 
 jobs:
   windows:
