@@ -28,7 +28,7 @@ class QComboBox;
 class QLabel;
 class QLineEdit;
 
-/// Who is playing: a name typed into a large field, or, below it, one of
+/// Who is playing: a name typed into a large field, or, beside it, one of
 /// those who played before picked from a list, which fills the field in.
 /// A name typed that is already on the list is shown picked there too.
 class PlayerPicker : public QWidget

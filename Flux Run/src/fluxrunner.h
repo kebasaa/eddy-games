@@ -39,6 +39,7 @@ class HowToBox;
 class PlayerPicker;
 class QButtonGroup;
 class QComboBox;
+class QToolButton;
 class ScoreBox;
 class QLabel;
 class QProgressBar;
@@ -120,6 +121,9 @@ public:
     static const int FIGURE_COUNT = 5;
     /// a runner's picture, standing, for choosing between them
     static QPixmap figurePortrait(int figure, qreal dpr);
+    /// a site as the game draws it, in daylight, size pixels square; for
+    /// -1, the Swiss tour, four sites with the Swiss cross
+    static QPixmap sitePortrait(int site, int size);
 
     /// how many sites there are to choose from, and each one's name, and
     /// its name with its code and land cover
@@ -677,7 +681,9 @@ private:
     PlayerPicker* player_;
     QButtonGroup* runners_;
     QList<QPushButton*> runnerButtons_;
-    QComboBox* siteBox_;
+    QButtonGroup* sites_;
+    QList<QToolButton*> siteButtons_;
+    int site_ = -1;
     QPushButton* continue_;
     ScoreBox* scores_;
     QLabel* dataLine_;

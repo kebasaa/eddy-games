@@ -103,3 +103,27 @@ QLineEdit#playerName:disabled {
     color: #9aa3ad;
     border-color: #2a2d33;
 }
+
+/* the sites to choose from, as the runners: the chosen one framed in amber */
+QToolButton[siteButton="true"] {
+    background-color: rgba(255, 255, 255, 8);
+    border: 2px solid #3a3f48;
+    border-radius: 6px;
+    padding: 0.2em 0.3em;
+    color: #c8ced6;
+}
+
+QToolButton[siteButton="true"]:hover {
+    border-color: #6a7280;
+}
+
+QToolButton[siteButton="true"]:checked {
+    background-color: rgba(245, 185, 49, 40);
+    border-color: #f5b931;
+    color: #f5b931;
+}
+
+QToolButton[siteButton="true"]:disabled {
+    border-color: #2a2d33;
+    color: #6a7280;
+}

@@ -25,7 +25,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QSignalBlocker>
-#include <QVBoxLayout>
 
 #include "scoreboard.h"
 
@@ -55,21 +54,17 @@ PlayerPicker::PlayerPicker(QWidget *parent) :
 
     auto nameLabel = new QLabel(tr("Player:"));
     nameLabel->setFont(big);
-    auto top = new QHBoxLayout;
-    top->addStretch(1);
-    top->addWidget(nameLabel);
-    top->addWidget(name_);
-    top->addStretch(1);
-    auto bottom = new QHBoxLayout;
-    bottom->addStretch(1);
-    bottom->addWidget(or_);
-    bottom->addWidget(previous_);
-    bottom->addStretch(1);
-    auto layout = new QVBoxLayout(this);
+    // one line: the name, then the others to choose from
+    auto layout = new QHBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(fontMetrics().height() / 2);
-    layout->addLayout(top);
-    layout->addLayout(bottom);
+    layout->addStretch(1);
+    layout->addWidget(nameLabel);
+    layout->addWidget(name_);
+    layout->addSpacing(fontMetrics().height());
+    layout->addWidget(or_);
+    layout->addWidget(previous_);
+    layout->addStretch(1);
 
     // the keyboard goes to the name
     setFocusProxy(name_);

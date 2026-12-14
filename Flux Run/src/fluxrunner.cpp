@@ -31,6 +31,8 @@
 #include "scorebox.h"
 
 #include <QButtonGroup>
+#include <QHash>
+#include <QToolButton>
 #include <QComboBox>
 #include <QDir>
 #include <QFocusEvent>
@@ -8067,6 +8069,80 @@ QPixmap FluxRunner::figurePortrait(int figure, qreal dpr)
     return sheet.valid() ? sheet.frame(Stand, false, dpr) : QPixmap();
 }
 
+//> A site's picture is a level of it, built on a game that is never shown
+//> and drawn once: the runner out of sight, the view on a stretch in
+//> daylight, the square in the middle of the play area kept.
+QPixmap FluxRunner::sitePortrait(int site, int size)
+{
+    static QHash<qint64, QPixmap> made;
+    const qint64 key = static_cast<qint64>(site) * 100000 + size;
+    if (made.contains(key))
+        return made.value(key);
+
+    QPixmap portrait(size, size);
+    portrait.fill(Qt::transparent);
+    if (site < 0 || site >= SiteCount)
+    {
+        // the tour: four of the sites, and the Swiss cross over them
+        QPainter p(&portrait);
+        const int half = size / 2;
+        const std::array<int, 4> four { 1, 3, 4, 6 };
+        for (int i = 0; i < 4; ++i)
+            p.drawPixmap(QRect((i % 2) * half, (i / 2) * half, size - half, size - half),
+                         sitePortrait(four[i], size - half));
+        p.setRenderHint(QPainter::Antialiasing);
+        const qreal flag = 0.42 * size;
+        const QRectF box(size / 2.0 - flag / 2.0, size / 2.0 - flag / 2.0, flag, flag);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(218, 41, 28));
+        p.drawRoundedRect(box, 0.08 * flag, 0.08 * flag);
+        p.setBrush(Qt::white);
+        const qreal arm = flag * 6.0 / 32.0;
+        const qreal reach = flag * 20.0 / 32.0;
+        p.drawRect(QRectF(box.center().x() - arm / 2.0, box.center().y() - reach / 2.0, arm, reach));
+        p.drawRect(QRectF(box.center().x() - reach / 2.0, box.center().y() - arm / 2.0, reach, arm));
+    }
+    else
+    {
+        FluxRunner game;
+        game.setAttribute(Qt::WA_DontShowOnScreen);
+        game.resize(qRound(1.6 * VIEW_HEIGHT), VIEW_HEIGHT);
+        game.setSiteChoice(site);
+        // the site's own scenery, not the one under its canopy
+        for (int tries = 0; tries < 8; ++tries)
+        {
+            game.startRun(0);
+            if (!game.subCanopy_)
+                break;
+        }
+        game.timer_->stop();
+        game.state_ = State::Running;
+        game.pops_.clear();
+        game.banner_.clear();
+        // the brightest stretch of the level
+        const qreal levelWidth = game.bars_.size() * BAR_W;
+        qreal best = LEAD * BAR_W;
+        for (qreal x = LEAD * BAR_W; x < levelWidth - game.viewWidth(); x += 4 * BAR_W)
+        {
+            if (game.nightAt(x + game.viewWidth() / 2.0) < game.nightAt(best + game.viewWidth() / 2.0))
+                best = x;
+        }
+        game.cameraX_ = best;
+        game.sky_ = mix(DAY_SKY, NIGHT_SKY, game.nightAt(best + game.viewWidth() / 2.0));
+        game.player_.feet = QPointF(-10000.0, 0.0);
+
+        QPixmap shot(game.size());
+        shot.fill(Qt::black);
+        game.render(&shot);
+        const QRect square((game.width() - PLAY_HEIGHT) / 2, 0, PLAY_HEIGHT, PLAY_HEIGHT);
+        portrait = shot.copy(square).scaled(size, size, Qt::IgnoreAspectRatio,
+                                            Qt::SmoothTransformation);
+        game.stop();
+    }
+    made.insert(key, portrait);
+    return portrait;
+}
+
 // the hat a logger holds: any style but the last one worn
 FluxRunner::HatStyle FluxRunner::randomHat() const
 {
@@ -8618,7 +8694,7 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     board_(QDir(ScoreBoard::dataDir(QStringLiteral("Flux Run"))).filePath(QStringLiteral("scores.json"))),
     player_(new PlayerPicker),
     runners_(new QButtonGroup(this)),
-    siteBox_(new QComboBox),
+    sites_(new QButtonGroup(this)),
     continue_(makeButton()),
     scores_(new ScoreBox),
     dataLine_(makeText()),
@@ -8680,12 +8756,50 @@ FluxRunnerPanel::FluxRunnerPanel(QWidget *parent) :
     runnerRow->addStretch(1);
 
     //> Where the run goes: a different site each level, or one site all the way.
-    siteBox_->addItem(tr("Swiss tour: a different site each level"), -1);
-    for (int site = 0; site < FluxRunner::siteCount(); ++site)
-        siteBox_->addItem(FluxRunner::siteLabel(site), site);
+    //> Each site a square picture of it, as the game draws it, with its
+    //> name under it, like the runners; the tour first.
+    QList<QWidget*> siteRowWidgets;
     auto siteLabel = makeText(tr("Site:"));
     siteLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
-    auto siteRow = centredRow({ siteLabel, siteBox_ });
+    siteRowWidgets.append(siteLabel);
+    const qreal dpr = devicePixelRatioF();
+    const int sitePicture = portrait;
+    for (int site = -1; site < FluxRunner::siteCount(); ++site)
+    {
+        auto button = new QToolButton;
+        button->setCheckable(true);
+        button->setProperty("siteButton", true);
+        button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        QPixmap picture = FluxRunner::sitePortrait(site, qRound(sitePicture * dpr));
+        picture.setDevicePixelRatio(dpr);
+        button->setIcon(QIcon(picture));
+        button->setIconSize(QSize(sitePicture, sitePicture));
+        // a long name on two lines, so the tiles stay narrow
+        QString name = site < 0 ? tr("Swiss tour") : FluxRunner::siteName(site);
+        if (name.size() > 10 && name.contains(QLatin1Char(' ')))
+            name.replace(name.indexOf(QLatin1Char(' ')), 1, QLatin1Char('\n'));
+        button->setText(name);
+        button->setToolTip(site < 0 ? tr("A different site each level")
+                                    : FluxRunner::siteLabel(site));
+        button->setCursor(Qt::PointingHandCursor);
+        // ids from 0: -1 would have the group make one up
+        sites_->addButton(button, site + 1);
+        siteButtons_.append(button);
+        siteRowWidgets.append(button);
+    }
+    // all as large as the largest
+    QSize tile;
+    for (QToolButton* button : std::as_const(siteButtons_))
+        tile = tile.expandedTo(button->sizeHint());
+    for (QToolButton* button : std::as_const(siteButtons_))
+        button->setFixedSize(tile);
+    siteButtons_.first()->setChecked(true);
+    connect(sites_, &QButtonGroup::idClicked, this, [this](int id) { setSite(id - 1); });
+    auto siteRow = new QHBoxLayout;
+    siteRow->addStretch(1);
+    for (QWidget* w : siteRowWidgets)
+        siteRow->addWidget(w);
+    siteRow->addStretch(1);
 
     connect(continue_, &QPushButton::clicked, this, &FluxRunnerPanel::resume);
     auto settings = makeButton(tr("Settings"));
@@ -8817,7 +8931,7 @@ void FluxRunnerPanel::launch()
     // a new run: its entry comes with the first level's end
     ScoreBoard::Player& player = board_.touch(name);
     player.data[QStringLiteral("figure")] = figure_;
-    player.data[QStringLiteral("site")] = siteBox_->currentData().toInt();
+    player.data[QStringLiteral("site")] = site_;
     board_.save();
     runId_.clear();
     startLoading(sample(loadingSteps(), 4), 450, [this]() { play(); });
@@ -8850,7 +8964,7 @@ void FluxRunnerPanel::play()
     GameAudio::instance().startMusic();
     // a new run, with its own entry on the board
     runId_.clear();
-    game_->setSiteChoice(siteBox_->currentData().toInt());
+    game_->setSiteChoice(site_);
     game_->startRun(figure_);
 }
 
@@ -8958,7 +9072,8 @@ void FluxRunnerPanel::setChoicesEnabled(bool enabled)
     player_->setEnabled(enabled);
     for (QPushButton* button : std::as_const(runnerButtons_))
         button->setEnabled(enabled);
-    siteBox_->setEnabled(enabled);
+    for (QToolButton* button : std::as_const(siteButtons_))
+        button->setEnabled(enabled);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -8999,8 +9114,9 @@ void FluxRunnerPanel::setFigure(int figure)
 
 void FluxRunnerPanel::setSite(int site)
 {
-    const int index = siteBox_->findData(site);
-    siteBox_->setCurrentIndex(std::max(index, 0));
+    site_ = (site >= 0 && site < FluxRunner::siteCount()) ? site : -1;
+    if (QAbstractButton* button = sites_->button(site_ + 1))
+        button->setChecked(true);
 }
 
 // carry on a run from where the player last got to: that level, three lives
