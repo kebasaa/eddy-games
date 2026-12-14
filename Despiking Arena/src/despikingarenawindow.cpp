@@ -28,6 +28,7 @@
 #include <QProgressBar>
 #include <QComboBox>
 #include <QDir>
+#include <QEvent>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QScrollArea>
@@ -880,6 +881,14 @@ DespikingArenaWindow::DespikingArenaWindow(QWidget *parent) :
     {
         GameAudio::instance().setMuted(!GameAudio::instance().muted());
     });
+    //> Plain letters: the name field takes them first while it has the focus.
+    auto pause = new QShortcut(QKeySequence(Qt::Key_P), this);
+    pause->setAutoRepeat(false);
+    connect(pause, &QShortcut::activated, this, &DespikingArenaWindow::togglePause);
+    auto endKey = new QShortcut(QKeySequence(Qt::Key_Q), this);
+    endKey->setAutoRepeat(false);
+    connect(endKey, &QShortcut::activated, this, &DespikingArenaWindow::endPaused);
+    esc->setAutoRepeat(false);
 
     showHowTo();
     reset();
@@ -1002,10 +1011,40 @@ void DespikingArenaWindow::toggleFullScreen()
         showFullScreen();
 }
 
+void DespikingArenaWindow::togglePause()
+{
+    if (stack_->currentWidget() != arena_)
+        return;
+    if (arena_->isPaused())
+        arena_->resume();
+    else
+        arena_->pause();
+}
+
+void DespikingArenaWindow::endPaused()
+{
+    if (stack_->currentWidget() == arena_ && arena_->isPaused())
+        reset();
+}
+
+// a round stops while the player is somewhere else
+void DespikingArenaWindow::changeEvent(QEvent *event)
+{
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::ActivationChange && !isActiveWindow()
+        && stack_->currentWidget() == arena_)
+        arena_->pause();
+}
+
 void DespikingArenaWindow::escape()
 {
-    // a finished round goes on to its result; otherwise back, or out
-    if (stack_->currentWidget() == arena_ && arena_->isFinished())
+    // a round under way pauses, and a paused one ends; a finished round goes
+    // on to its result; otherwise back, or out
+    if (stack_->currentWidget() == arena_ && arena_->isPlaying())
+        arena_->pause();
+    else if (stack_->currentWidget() == arena_ && arena_->isPaused())
+        reset();
+    else if (stack_->currentWidget() == arena_ && arena_->isFinished())
         arena_->finish();
     else if (atIntro())
         close();
@@ -1030,8 +1069,8 @@ void DespikingArenaWindow::showHowTo()
         { tr("Level the sonic"), tr("When the plot tilts, shoot the spinning ⟲ axes to "
                                     "rotate the wind.") },
         spare
-    }, tr("Esc gives up a round, and at its end shows your result · M mutes the sound · "
-          "F11 window or full screen · Ctrl+Q quits"));
+    }, tr("P or Esc pauses; Q or Esc then ends the round · Esc at its end shows your result · "
+          "M mutes the sound · F11 window or full screen · Ctrl+Q quits"));
 }
 
 ////////////////////////////////////////////////////////////////////////////////

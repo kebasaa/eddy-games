@@ -1222,6 +1222,34 @@ void DespikeArena::endRound(bool died)
     update();
 }
 
+void DespikeArena::pause()
+{
+    if (!isPlaying())
+        return;
+    pausedFrom_ = state_;
+    state_ = State::Paused;
+    timer_->stop();
+    GameAudio::instance().pauseMusic();
+    update();
+}
+
+void DespikeArena::resume()
+{
+    if (state_ != State::Paused)
+        return;
+    state_ = pausedFrom_;
+    GameAudio::instance().resumeMusic();
+    // the pause does not count as time played
+    clock_.restart();
+    timer_->start();
+    update();
+}
+
+bool DespikeArena::isPaused() const
+{
+    return state_ == State::Paused;
+}
+
 bool DespikeArena::isFinished() const
 {
     return state_ == State::Over && !resultSent_;
@@ -1571,6 +1599,13 @@ qreal DespikeArena::kindDuration(PowerUp::Kind kind)
 
 void DespikeArena::mousePressEvent(QMouseEvent *event)
 {
+    // a click carries on, and shoots nothing
+    if (state_ == State::Paused)
+    {
+        event->accept();
+        resume();
+        return;
+    }
     if (state_ != State::Running)
     {
         QWidget::mousePressEvent(event);
@@ -1934,6 +1969,22 @@ void DespikeArena::paintEvent(QPaintEvent *event)
     paintHud(p);
     if (state_ == State::Over)
         paintEnd(p);
+    if (state_ == State::Paused)
+    {
+        p.fillRect(plot, QColor(0, 0, 0, 170));
+        auto big = font();
+        big.setBold(true);
+        big.setPointSize(36);
+        p.setFont(big);
+        p.setPen(AMBER);
+        p.drawText(plot.adjusted(0, 0, 0, -60), Qt::AlignCenter, tr("PAUSED"));
+        auto line = font();
+        line.setBold(true);
+        p.setFont(line);
+        p.setPen(QColor(230, 230, 230));
+        p.drawText(plot.adjusted(0, 60, 0, 0), Qt::AlignCenter,
+                   tr("P or a click to carry on · Q or Esc ends the round"));
+    }
 }
 
 void DespikeArena::paintSeries(QPainter &p) const

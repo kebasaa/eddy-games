@@ -5,7 +5,7 @@ Two easter eggs from the EddyFlow GUI as standalone, full-screen games:
 - **Flux Run** (`Flux Run/`): a side-scroller across a week of raw eddy covariance data at the Swiss FluxNet sites. Run to the flux tower before the deadline, with a hat on your head and, now and then, the ETHZ rover to ride. Grab the gold key riding on it and you can drive it, right over the data gaps; Space or Esc gets you off, and it trundles away on its own. The levels keep getting harder up to level 16.
 - **Despiking Arena** (`Despiking Arena/`): shoot the spike demons before they escape into your w′ series, and when the sonic gets knocked out of level, shoot the spinning axes to rotate the wind.
 
-Both open full-screen, with music while you play and sound effects. F11 switches to a window and back, M mutes the sound, Ctrl+Q quits, and Esc goes back to the menu (or quits from it). In Flux Run, Esc pauses a run, and Q gives up a paused run. In Despiking Arena, a round that ends stays frozen on its last moment, saying why it ended and where your health went, until Esc takes you to the result. Each menu has a How to play box.
+Both open full-screen, with music while you play and sound effects. F11 switches to a window and back, M mutes the sound, Ctrl+Q quits, and Esc goes back to the menu (or quits from it). In both games, P or Esc pauses; P or a click carries on, and Q or Esc ends the run or round. In Despiking Arena, a round that ends stays frozen on its last moment, saying why it ended and where your health went, until Esc takes you to the result. Each menu has a How to play box.
 
 ## Players and the Top 10
 

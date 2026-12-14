@@ -40,7 +40,8 @@ class QStackedWidget;
 /// full-screen window, in two pages. The menu holds the intro and its
 /// Launch button, the fake loading and the rank after a round; the arena
 /// fills the screen while a round runs. F11 switches to a window and back,
-/// Ctrl+Q quits, and Esc abandons a round, or quits from the intro.
+/// Ctrl+Q quits; P or Esc pauses a round, and Q or Esc ends a paused one;
+/// Esc on the intro quits.
 class DespikingArenaWindow : public QWidget
 {
     Q_OBJECT
@@ -49,6 +50,9 @@ public:
 
     /// a spike demon rising out of a w' series, with an ammo spike below
     static QIcon appIcon();
+
+protected:
+    void changeEvent(QEvent* event) override;
 
 private:
     void launch();
@@ -59,6 +63,8 @@ private:
     bool atIntro() const;
     void toggleFullScreen();
     void escape();
+    void togglePause();
+    void endPaused();
 
     /// the "How to play" box
     void showHowTo();

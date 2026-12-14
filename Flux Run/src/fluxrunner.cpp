@@ -5805,11 +5805,14 @@ bool FluxRunner::event(QEvent *event)
 
 void FluxRunner::keyPressEvent(QKeyEvent *event)
 {
-    // a paused run can be given up, back to the menu
-    if (state_ == State::Paused && event->key() == Qt::Key_Q && !commandModifiers(event))
+    // a paused run ends with Q or a second Esc, back to the menu; a held Esc
+    // only pauses
+    if (state_ == State::Paused && (event->key() == Qt::Key_Q || event->key() == Qt::Key_Escape)
+        && !commandModifiers(event))
     {
         event->accept();
-        emit abandoned();
+        if (!event->isAutoRepeat())
+            emit abandoned();
         return;
     }
 
@@ -8563,7 +8566,7 @@ void FluxRunner::paintOverlay(QPainter &p) const
             p.setPen(QColor(230, 230, 230));
             p.drawText(QRectF(20, PLAY_HEIGHT * 0.3 + 46, viewWidth() - 40, 24), Qt::AlignCenter, pauseLine_);
             p.drawText(QRectF(20, PLAY_HEIGHT * 0.3 + 74, viewWidth() - 40, 24), Qt::AlignCenter,
-                       tr("P, Esc or a click to carry on · Q to give up the run"));
+                       tr("P or a click to carry on · Q or Esc ends the run"));
             break;
         case State::Over:
         {
@@ -8944,7 +8947,7 @@ void FluxRunnerPanel::showHowTo()
         { tr("Drive the rover"), tr("Grab the gold key riding on the rover and land on its "
                                     "deck: \u2190 \u2192 drive it, over the gaps too. Space or Esc "
                                     "gets off.") },
-        { tr("Pause"), tr("P or Esc. While paused, Q gives up the run.") }
+        { tr("Pause"), tr("P or Esc. P or a click carries on; Q or Esc ends the run.") }
     }, tr("M mutes the sound · F11 window or full screen · Ctrl+Q quits"));
 }
 

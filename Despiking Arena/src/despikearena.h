@@ -56,6 +56,10 @@ public:
     bool isFinished() const;
     /// on from a finished round: its result is reported (gameOver)
     void finish();
+    /// a round under way stops where it is, music and all, until resumed
+    void pause();
+    void resume();
+    bool isPaused() const;
 
     /// what a valid data point costs when it is shot
     static constexpr int VALID_DATA_PENALTY = 2;
@@ -69,7 +73,7 @@ protected:
     void mousePressEvent(QMouseEvent* event) override;
 
 private:
-    enum class State { Idle, Countdown, Running, Over };
+    enum class State { Idle, Countdown, Running, Paused, Over };
 
     struct Spike
     {
@@ -208,6 +212,7 @@ private:
     void paintHud(QPainter& p) const;
 
     State state_;
+    State pausedFrom_ = State::Running;     // what a resume goes back to
     QTimer* timer_;
     QElapsedTimer clock_;
     qreal roundTime_;
