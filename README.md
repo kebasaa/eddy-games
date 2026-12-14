@@ -44,7 +44,7 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-GitHub then builds and tests both games on Windows, macOS, Ubuntu and Fedora, and makes a GitHub release of that version with the eight files above; the games already installed offer it. If a build or a test fails, there is no release: fix it, delete the tag (`git tag -d v1.0.0` and `git push origin :v1.0.0`) and tag again. A tag with a hyphen, such as `v1.1.0-rc1`, makes a pre-release instead, which the games do not offer: a way to try the installers first.
+GitHub then builds and tests both games on Windows, macOS, Ubuntu and Fedora, and gives the GitHub release of that version the eight files above; the games already installed offer it. A release made on GitHub's website (which makes the tag) keeps its title and text, and gets the files added; otherwise the release is made, with the version's section of the changelog as its text. If a build or a test fails, nothing is attached: fix it, push the fix, and run the build by hand (*Actions*, *Release*, *Run workflow*, with the version, such as `1.0.0`). That builds the chosen branch as that version and attaches the files to its release, replacing any of the same name. A tag with a hyphen, such as `v1.1.0-rc1`, makes a pre-release instead, which the games do not offer: a way to try the installers first.
 
 The Windows installers are made with [Inno Setup](https://jrsoftware.org/isinfo.php) from `installer\fluxrun.iss` and `installer\despikingarena.iss`, out of the portable folders: with Inno Setup installed, `iscc /DAppVersion=1.0.0 installer\fluxrun.iss` puts one in `dist\`. On Linux and macOS, CMake's `install` and CPack make the packages.
 
@@ -74,7 +74,7 @@ Each game plays the first `.mp3` in its `assets\` folder as its music. The sound
 The games have unit tests that run without a window:
 - the music, which must start again after every stop (it plays very quietly, and is skipped without a sound output)
 - the scoreboard
-- the raw data reader, including a read-only load of a real CH-LAE file when the Z: drive is there
+- the raw data reader, and a read-only load of a real raw data file of your own: set `EDDY_GAMES_RAW_FILE` to its path (and `EDDY_GAMES_RAW_COLUMN` to a column's name, or the first numeric one is read); without it, that test is skipped
 - the arena's tilt
 - in Flux Run, 600 generated levels, each of which must pass the game's clearability check, with the trouble rising level by level
 
